@@ -91,6 +91,11 @@ PayPlug offers several plans to suit your needs and business requirements. **No 
 * Fix: After paying with UHF and 3D Secure with "Save my credit card" ticked, the card is now saved and offered in My account > Payment methods and at the next checkout
 * Fix: Load the Blocks checkout scripts of the PayPlug payment methods with their WordPress dependencies and a version that changes with each build, so that browsers and caches pick up updated scripts
 * Fix: Allow the shopper to switch the brand of a co-badged card (for example from CB to Visa) in the integrated payment form
+* Feat: Bancontact, iDEAL, MyBank, Satispay, Wero, Bizum and Scalapay are only displayed when the cart amount and the billing country are allowed by the PayPlug account, on the classic and the blocks checkout
+* Feat: merchants can narrow the cart amount range and the billing countries of each of these payment methods in the PayPlug settings
+* Change: these payment methods are hidden when no billing country is known, when the cart is not in EUR, and until their limits have been fetched from the PayPlug account (login, opening or saving the PayPlug settings, plugin update); Scalapay no longer uses built-in amount limits
+* Fix: Send the customer's phone number with the payment when the billing address is in a French overseas territory and the number is a metropolitan one or belongs to another overseas territory
+* Change: Oney and Bizum only accept a phone number from the billing country, or a metropolitan number for a French overseas address: Oney refuses the payment with any other mobile number, Bizum sends the payment without it
 
 = 3.2.0 =
 * Fix: integrated payment on the classic checkout now shows the error and keeps the customer on the checkout when 3D Secure is declined, instead of redirecting to the order confirmation page
