@@ -4,6 +4,7 @@ namespace Payplug\PayplugWoocommerce\Gateway\Blocks;
 
 use Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
+use Payplug\PayplugWoocommerce\Service\ApmEligibility;
 use Payplug\PayplugWoocommerce\Traits\ServiceGetter;
 
 class PayplugGenericBlock extends AbstractPaymentMethodType
@@ -34,6 +35,10 @@ class PayplugGenericBlock extends AbstractPaymentMethodType
                     return false;
                 }
 
+                if (ApmEligibility::is_restricted_apm($this->name)) {
+                    return $this->ppro_block_active();
+                }
+
                 $active = false;
                 if (method_exists($this->gateway, 'is_available')) {
                     $active = $this->gateway->is_available();
@@ -49,6 +54,26 @@ class PayplugGenericBlock extends AbstractPaymentMethodType
     }
 
     /**
+     * Cart and billing country independent: the checkout script re-evaluates them with ppro_restrictions.
+     */
+    protected function ppro_block_active(): bool
+    {
+        return method_exists($this->gateway, 'is_available') && (bool) $this->gateway->is_available();
+    }
+
+    /**
+     * Effective limits of a PPRO payment method, as of the page load.
+     *
+     * @return array{min: int, max: int, countries: string[]|null, currency: string, ok: bool}
+     */
+    protected function ppro_restrictions(): array
+    {
+        $options = $this->get_service('configuration')->get_options();
+
+        return ApmEligibility::client_restrictions(is_array($options) ? $options : [], $this->name);
+    }
+
+    /**
      * Returns an array of scripts/handles to be registered for this payment method.
      *
      * @return array
@@ -56,7 +81,7 @@ class PayplugGenericBlock extends AbstractPaymentMethodType
     public function get_payment_method_script_handles()
     {
         $script_path = '/assets/js/blocks/wc-payplug-' . $this->get_name() . '-blocks.js';
-        $script_asset_path = PAYPLUG_GATEWAY_PLUGIN_URL . 'assets/js/blocks/frontend/wc-payplug-' . $this->get_name() . '-blocks.asset.php';
+        $script_asset_path = PAYPLUG_GATEWAY_PLUGIN_DIR . 'assets/js/blocks/wc-payplug-' . $this->get_name() . '-blocks.asset.php';
         $script_asset = file_exists($script_asset_path) ? require($script_asset_path) : ['dependencies' => [], 'version' => '1.0.0'];
         $script_url = PAYPLUG_GATEWAY_PLUGIN_URL . $script_path;
 
@@ -97,8 +122,11 @@ class PayplugGenericBlock extends AbstractPaymentMethodType
      */
     public function get_payment_method_data()
     {
-        $account = PayplugWoocommerceHelper::generic_get_account_data_from_options($this->name);
-        $this->allowed_country_codes = !empty($account['payment_methods'][$this->name]['allowed_countries']) ? $account['payment_methods'][$this->name]['allowed_countries'] : null;
+        $restricted = ApmEligibility::is_restricted_apm($this->name);
+        if (!$restricted) {
+            $account = PayplugWoocommerceHelper::generic_get_account_data_from_options($this->name);
+            $this->allowed_country_codes = !empty($account['payment_methods'][$this->name]['allowed_countries']) ? $account['payment_methods'][$this->name]['allowed_countries'] : null;
+        }
 
         // Only show saved cards when order amount is between min and max allowed values
         $cart_total = WC()->cart ? WC()->cart->get_total('') : 0;
@@ -110,14 +138,21 @@ class PayplugGenericBlock extends AbstractPaymentMethodType
             && $cart_total_cents >= $min_amount
             && $cart_total_cents <= $max_amount;
 
-        return [
+        $data = [
             'enabled' => $this->is_active(),
             'name' => $this->gateway->id,
             'title' => $this->gateway->title,
             'description' => $this->gateway->description,
-            'allowed_country_codes' => $this->allowed_country_codes,
             'save_card' => $save_card,
             'wp_nonce' => wp_create_nonce('woocommerce-process_checkout'),
         ];
+
+        if ($restricted) {
+            $data['ppro_restrictions'] = $this->ppro_restrictions();
+        } else {
+            $data['allowed_country_codes'] = $this->allowed_country_codes;
+        }
+
+        return $data;
     }
 }

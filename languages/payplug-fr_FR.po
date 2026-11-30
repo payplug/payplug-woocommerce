@@ -1230,9 +1230,6 @@ msgstr "L’affichage du paiement intégré est seulement compatible avec une pa
 msgid "payment_method"
 msgstr "Moyen de paiement"
 
-msgid "payplug_payment_gateways_country_permissions"
-msgstr "%s est disponible  pour vos clients dont l’adresse de facturation se situe dans l’un des pays suivants : "
-
 msgid "oney_financing_cost"
 msgstr "Coût du financement :"
 
@@ -1313,28 +1310,29 @@ msgstr "Nouveau mode de connexion disponible progressivement. La connexion via O
 msgid "payplug_section_oauth_login_title"
 msgstr "Connexion via OAuth2 (nouveau) "
 
-msgid "payplug_thresholds_scalapay_title"
-msgstr "Personnalisez les limites de montant Scalapay"
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_title"
+msgstr "Pays de facturation"
 
-msgid "payplug_thresholds_scalapay_description"
-msgstr "N'afficher Scalapay au paiement que pour un panier compris entre"
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_description"
+msgstr "Le moyen de paiement s'affiche uniquement pour les clients dont l'adresse de facturation est dans un des pays sélectionnés."
 
-msgid "payplug_thresholds_scalapay_error_msg"
-msgstr "Le montant doit être compris dans les limites autorisées par PayPlug."
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_help"
+msgstr "Seuls les pays activés dans votre boutique et acceptés par %s sont proposés."
 
-msgid "payplug_thresholds_scalapay_error_maxtext_msg"
-msgstr "Attention, le montant maximum saisi est inférieur au montant minimum saisi."
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_empty"
+msgstr "%1$s n'est accepté dans aucun des pays activés dans votre boutique. Pour le proposer à vos clients, activez au moins un de ces pays dans votre boutique : %2$s."
 
-msgid "payplug_thresholds_scalapay_error_mintext_msg"
-msgstr "Attention, le montant minimum saisi est supérieur au montant maximum saisi."
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_removed"
+msgstr "Ces pays étaient sélectionnés mais ne sont plus disponibles pour ce moyen de paiement : %s. Ils seront retirés de votre sélection au prochain enregistrement."
 
-msgid "payplug_thresholds_scalapay_error_title"
-msgstr "Limites de montant Scalapay invalides"
-
-#: src/Gateway/PPRO/Scalapay.php:78
-#, php-format
-msgid "The total amount of your order should be between %s€ and %s€ to pay with Scalapay."
-msgstr "Le montant total de votre panier doit être compris entre %s€ et %s€ pour payer avec Scalapay."
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_warning"
+msgstr "Aucun pays sélectionné : ce moyen de paiement ne sera proposé à aucun client."
 
 msgid "payplug_section_standard_payment_option_hosted_fields_label"
 msgstr "Advanced (beta) Hosted Fields"
@@ -1421,6 +1419,33 @@ msgstr "Reconnectez-vous avec OAuth2"
 msgid "payplug_section_oauth_reconnect_description"
 msgstr "Votre compte est connecté via la connexion classique, qui ne permet pas d’utiliser les Hosted Fields dans la devise de votre boutique. Déconnectez-vous, puis reconnectez-vous via OAuth2 pour les utiliser."
 
+msgid "payplug_applepay_domain_title"
+msgstr "Vérification du domaine Apple Pay"
+
+msgid "payplug_applepay_domain_state_synced"
+msgstr "Fichier de vérification synchronisé"
+
+msgid "payplug_applepay_domain_state_not_synced"
+msgstr "Fichier de vérification non synchronisé"
+
+msgid "payplug_applepay_domain_last_success"
+msgstr "Dernière synchronisation réussie"
+
+msgid "payplug_applepay_domain_last_error"
+msgstr "Dernière erreur"
+
+msgid "payplug_applepay_domain_never"
+msgstr "Jamais"
+
+msgid "payplug_applepay_domain_resync"
+msgstr "Resynchroniser"
+
+msgid "payplug_applepay_domain_resync_error"
+msgstr "La synchronisation a échoué. Veuillez réessayer ou contacter le support."
+
+msgid "payplug_applepay_domain_root_file"
+msgstr "Un fichier de vérification est déjà présent à la racine de votre site : il est servi par votre serveur web."
+
 #: src/PayplugWoocommerceRequest.php:485
 #, php-format
 msgid "Payplug payment %1$s failed (%2$s: %3$s)."
@@ -1430,3 +1455,111 @@ msgstr "Le paiement Payplug %1$s a échoué (%2$s : %3$s)."
 #, php-format
 msgid "Payplug payment %s was not completed."
 msgstr "Le paiement Payplug %s n'a pas abouti."
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_search"
+msgstr "Rechercher un pays..."
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_select_all"
+msgstr "Tout sélectionner"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_unselect_all"
+msgstr "Tout désélectionner"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_all"
+msgstr "Tous les pays (%s)"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_selected"
+msgstr "%1$s pays sélectionné(s) sur %2$s"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_none"
+msgstr "Aucun pays sélectionné"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_no_match"
+msgstr "Aucun pays ne correspond à « %s »"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_countries_remove"
+msgstr "Retirer %s"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_title"
+msgstr "Montant du panier"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_description"
+msgstr "Le moyen de paiement s'affiche uniquement si le montant du panier est compris entre ces deux valeurs."
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_min"
+msgstr "Minimum"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_max"
+msgstr "Maximum"
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_error_text"
+msgstr "Le montant doit être compris entre %s€ et %s€."
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_error_maxtext"
+msgstr "Le maximum doit être supérieur au minimum."
+
+#: src/Admin/Vue/ApmRestrictionsBlock.php
+msgid "payplug_apm_thresholds_error_mintext"
+msgstr "Le minimum doit être inférieur au maximum."
+
+#: src/Admin/Validator.php
+msgid "payplug_apm_amount_out_of_bounds_error"
+msgstr "Impossible d'enregistrer la configuration. Les montants %1$s doivent être compris entre %2$s€ et %3$s€, les bornes autorisées par votre compte Payplug."
+
+#: src/Admin/Validator.php
+msgid "payplug_apm_amount_max_gt_min_error"
+msgstr "Impossible d'enregistrer la configuration. Le montant maximal de %s doit être supérieur au montant minimal."
+
+#: src/Admin/Validator.php
+msgid "payplug_apm_amount_invalid_error"
+msgstr "Impossible d'enregistrer la configuration. Les montants %s doivent être des nombres positifs."
+
+#: src/Admin/Validator.php
+msgid "payplug_apm_country_invalid_error"
+msgstr "Impossible d'enregistrer la configuration. Les pays %s doivent être choisis parmi les pays autorisés par votre compte Payplug."
+
+#: src/Controller/PayplugGenericGateway.php
+msgid "payplug_apm_not_eligible_error"
+msgstr "Ce moyen de paiement n'est pas disponible pour votre commande. Veuillez choisir un autre moyen de paiement."
+
+#: src/Admin/Vue/PaymentMethods.php
+msgid "payplug_scalapay_widget_product_title"
+msgstr "Afficher les échéanciers Scalapay sur la page Produit"
+
+#: src/Admin/Vue/PaymentMethods.php
+msgid "payplug_scalapay_widget_product_description"
+msgstr "Vos clients pourront voir le détail de leurs échéances Scalapay avant d'ajouter le produit au panier."
+
+#: src/Admin/Vue/PaymentMethods.php
+msgid "payplug_scalapay_widget_cart_title"
+msgstr "Afficher les échéanciers Scalapay sur la page Panier"
+
+#: src/Admin/Vue/PaymentMethods.php
+msgid "payplug_scalapay_widget_cart_description"
+msgstr "Vos clients pourront voir le détail de leurs échéances Scalapay sous le total du panier."
+
+#: src/Admin/Vue/PaymentMethods.php
+msgid "payplug_scalapay_widget_checkout_title"
+msgstr "Afficher les échéanciers Scalapay sur la page de paiement"
+
+#: src/Admin/Vue/PaymentMethods.php
+msgid "payplug_scalapay_widget_checkout_description"
+msgstr "Vos clients pourront voir le détail de leurs échéances Scalapay en choisissant Scalapay."
+
+#: src/Admin/Validator.php
+msgid "payplug_scalapay_widget_selectors_error"
+msgstr "Impossible d'enregistrer la configuration. Les sélecteurs de montant du widget Scalapay sont limités à 10, un par ligne, de 255 caractères maximum chacun, sans tabulation ni autre caractère de contrôle."

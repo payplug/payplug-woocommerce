@@ -6,7 +6,6 @@ use Payplug\PayplugWoocommerce\Controller\PayplugGenericGateway;
 
 class Bizum extends PayplugGenericGateway
 {
-    protected $allowed_country_codes = [];
     protected $enable_refund = true;
     public const ENABLE_ON_TEST_MODE = false;
 
@@ -32,5 +31,13 @@ class Bizum extends PayplugGenericGateway
         }
 
         add_action('woocommerce_order_item_add_action_buttons', [$this, 'refund_not_available']);
+    }
+
+    /**
+     * @return bool
+     */
+    public function requires_phone_region_match()
+    {
+        return true;
     }
 }

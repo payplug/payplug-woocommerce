@@ -13,6 +13,7 @@ use Payplug\Exception\HttpException;
 use Payplug\Payplug;
 use Payplug\PayplugWoocommerce\Helper\Lock;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
+use Payplug\PayplugWoocommerce\Service\ApmEligibility;
 use Payplug\PayplugWoocommerce\Traits\ServiceGetter;
 use Payplug\Resource\Payment as PaymentResource;
 use Payplug\Resource\Refund as RefundResource;
@@ -860,6 +861,16 @@ class PayplugGateway extends WC_Payment_Gateway_CC
     }
 
     /**
+     * Whether the phone number sent with the payment must belong to the billing country.
+     *
+     * @return bool
+     */
+    public function requires_phone_region_match()
+    {
+        return false;
+    }
+
+    /**
      * @param \WC_Order $order
      * @param int $amount
      * @param int $customer_id
@@ -1358,6 +1369,16 @@ class PayplugGateway extends WC_Payment_Gateway_CC
     }
 
     /**
+     * The My Account pages list the saved payment methods, which does not depend on the cart total.
+     * A checkout or order-pay page embedding [woocommerce_my_account] is also an account page,
+     * and keeps the min/max check.
+     */
+    protected function should_check_amounts(): bool
+    {
+        return !is_account_page() || is_checkout();
+    }
+
+    /**
      * Check if the gatteway is allowed for the order amount
      *
      * @param array
@@ -1366,9 +1387,12 @@ class PayplugGateway extends WC_Payment_Gateway_CC
      */
     public function check_gateway($gateways)
     {
-        if (!empty(WC()->cart) && isset($gateways[$this->id]) && $gateways[$this->id]->id == $this->id) {
+        if ($this->should_check_amounts() && !empty(WC()->cart) && isset($gateways[$this->id]) && $gateways[$this->id]->id == $this->id) {
             $order_amount = $this->get_order_total();
             foreach ($gateways[$this->id]->settings['payment_methods']['permissions'] as $key => &$permission) {
+                if (ApmEligibility::is_restricted_apm($key)) {
+                    continue;
+                }
                 $method_amounts = json_decode($permission['amounts'], true);
                 $min_amount = AmountHelper::fromCents((int) $method_amounts['min']['EUR'], PayplugWoocommerceHelper::EURO_CURRENCY);
                 $max_amount = AmountHelper::fromCents((int) $method_amounts['max']['EUR'], PayplugWoocommerceHelper::EURO_CURRENCY);
