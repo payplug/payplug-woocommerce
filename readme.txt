@@ -4,7 +4,7 @@ Tags: payplug, woocommerce, gateway, payment, credit card, carte de crédit, car
 Requires at least: 5.0
 Tested up to: 6.9.4
 Requires PHP: 7.4
-Stable tag: 3.2.0
+Stable tag: 3.3.0
 VueJs Payplug UI lib tag: 3.2.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -81,6 +81,17 @@ PayPlug offers several plans to suit your needs and business requirements. **No 
 2. Display on a WordPress website
 
 == Changelog ==
+= 3.3.0 =
+* Feat: Serve the Apple Pay domain verification file from the plugin when the PayPlug account has Apple Pay, for sites at the root of their domain, with nothing to upload, plus a status block with a Resync button in the Apple Pay settings and the wp payplug apple-pay resync command
+* Feat: Show the Scalapay installment widget (v5) on the product, cart and checkout pages, with the merchant token taken from the PayPlug account and an on/off setting per page (not shown on the order payment page)
+* Fix: Hide cards saved in euro at checkout when the shop currency is not EUR, as they can only be charged in EUR
+* Fix: Remove debug console logs from the integrated payment form and show an error message when the payment cannot be created
+* Fix: Show the payment failure reason instead of a generic error and clear the card fields when an integrated payment fails on the checkout block
+* Fix: The "Payment methods" tab is now always shown in My Account, whatever the cart total (empty, below the minimum or above the maximum of the card payment)
+* Fix: After paying with UHF and 3D Secure with "Save my credit card" ticked, the card is now saved and offered in My account > Payment methods and at the next checkout
+* Fix: Load the Blocks checkout scripts of the PayPlug payment methods with their WordPress dependencies and a version that changes with each build, so that browsers and caches pick up updated scripts
+* Fix: Allow the shopper to switch the brand of a co-badged card (for example from CB to Visa) in the integrated payment form
+
 = 3.2.0 =
 * Fix: integrated payment on the classic checkout now shows the error and keeps the customer on the checkout when 3D Secure is declined, instead of redirecting to the order confirmation page
 * Fix: integrated payment on the classic checkout now always shows an error message when the payment cannot be confirmed, instead of an empty notice
