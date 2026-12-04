@@ -1452,6 +1452,12 @@ msgstr "La sincronización ha fallado. Inténtelo de nuevo o póngase en contact
 msgid "payplug_applepay_domain_root_file"
 msgstr "Ya hay un archivo de verificación en la raíz de su sitio web: lo sirve su servidor web."
 
+msgid "payplug_applepay_domain_public_access"
+msgstr "Apple debe poder acceder públicamente a este archivo. No funcionará si el acceso está bloqueado (cortafuegos, filtrado de IP, contraseña, mantenimiento)."
+
+msgid "payplug_applepay_domain_resync_disabled"
+msgstr "Apple Pay está desactivado: actívalo para volver a publicar el archivo de verificación."
+
 #: src/PayplugWoocommerceRequest.php:485
 #, php-format
 msgid "Payplug payment %1$s failed (%2$s: %3$s)."

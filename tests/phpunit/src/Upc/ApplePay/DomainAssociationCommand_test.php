@@ -26,6 +26,7 @@ class DomainAssociationCommand_test extends TestCase
     {
         delete_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION);
         delete_option(WooCommerceDomainAssociationStorage::STATUS_OPTION);
+        delete_option(WooCommerceDomainAssociationStorage::PURGED_OPTION);
         parent::tearDown();
     }
 
@@ -67,12 +68,27 @@ class DomainAssociationCommand_test extends TestCase
         $this->assertSame(DomainAssociationFixtures::valid(1800000000), get_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION));
     }
 
+    public function testResyncRefusesWhileTheFileIsPurged(): void
+    {
+        (new WooCommerceDomainAssociationStorage())->purge();
+        $http = new ScriptedHttpClient([['status' => 200, 'body' => DomainAssociationFixtures::valid()]]);
+
+        $this->command($http)->resync();
+
+        $this->assertSame([], $http->calls);
+        $this->assertSame([], $this->successes);
+        $this->assertSame([DomainAssociationCommand::DISABLED_MESSAGE], $this->errors);
+        $this->assertFalse(get_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION));
+    }
+
     private function command(ScriptedHttpClient $http): DomainAssociationCommand
     {
-        $service = new DomainAssociationService($http, new WooCommerceDomainAssociationStorage(), new ArrayLogger());
+        $storage = new WooCommerceDomainAssociationStorage();
+        $service = new DomainAssociationService($http, $storage, new ArrayLogger());
 
         return new DomainAssociationCommand(
             static fn () => $service,
+            $storage,
             function (string $message): void {
                 $this->errors[] = $message;
             },

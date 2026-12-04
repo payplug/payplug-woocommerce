@@ -7,6 +7,7 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 
 delete_option('payplug_apple_pay_well_known');
 delete_option('payplug_apple_pay_well_known_status');
+delete_option('payplug_apple_pay_well_known_purged');
 
 $option_name = 'woocommerce_payplug_settings';
 

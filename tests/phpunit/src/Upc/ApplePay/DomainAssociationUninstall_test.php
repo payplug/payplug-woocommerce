@@ -12,14 +12,16 @@ class DomainAssociationUninstall_test extends TestCase
     {
         delete_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION);
         delete_option(WooCommerceDomainAssociationStorage::STATUS_OPTION);
+        delete_option(WooCommerceDomainAssociationStorage::PURGED_OPTION);
         parent::tearDown();
     }
 
-    public function testUninstallDeletesBothOptionsEvenWithoutPayplugSettings(): void
+    public function testUninstallDeletesTheApplePayOptionsEvenWithoutPayplugSettings(): void
     {
         delete_option('woocommerce_payplug_settings');
         update_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION, DomainAssociationFixtures::valid(), false);
         update_option(WooCommerceDomainAssociationStorage::STATUS_OPTION, ['lastAttemptAt' => 1, 'lastSuccessAt' => 1, 'lastError' => null], false);
+        update_option(WooCommerceDomainAssociationStorage::PURGED_OPTION, '1', false);
 
         if (!defined('WP_UNINSTALL_PLUGIN')) {
             define('WP_UNINSTALL_PLUGIN', true);
@@ -28,5 +30,6 @@ class DomainAssociationUninstall_test extends TestCase
 
         $this->assertSame('gone', get_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION, 'gone'));
         $this->assertSame('gone', get_option(WooCommerceDomainAssociationStorage::STATUS_OPTION, 'gone'));
+        $this->assertSame('gone', get_option(WooCommerceDomainAssociationStorage::PURGED_OPTION, 'gone'));
     }
 }

@@ -5,7 +5,7 @@ Requires at least: 5.0
 Tested up to: 6.9.4
 Requires PHP: 7.4
 Stable tag: 3.3.0
-VueJs Payplug UI lib tag: 3.2.1
+VueJs Payplug UI lib tag: 3.3.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -83,6 +83,7 @@ PayPlug offers several plans to suit your needs and business requirements. **No 
 == Changelog ==
 = 3.3.0 =
 * Feat: Serve the Apple Pay domain verification file from the plugin when the PayPlug account has Apple Pay, for sites at the root of their domain, with nothing to upload, plus a status block with a Resync button in the Apple Pay settings and the wp payplug apple-pay resync command
+* Feat: Remove the Apple Pay domain verification file published by the plugin, and its synchronisation status, when Apple Pay is disabled in the settings; while Apple Pay stays disabled, the Resync button and the wp payplug apple-pay resync command no longer download it; the file is downloaded again on the next back-office visit once Apple Pay is enabled again
 * Feat: Show the Scalapay installment widget (v5) on the product, cart and checkout pages, with the merchant token taken from the PayPlug account and an on/off setting per page (not shown on the order payment page)
 * Fix: Hide cards saved in euro at checkout when the shop currency is not EUR, as they can only be charged in EUR
 * Fix: Remove debug console logs from the integrated payment form and show an error message when the payment cannot be created
