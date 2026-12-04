@@ -25,6 +25,16 @@ final class DomainAssociationFixtures
         return "<!DOCTYPE html><html>Just a moment...</html>\n";
     }
 
+    /**
+     * "query" filter turning the DELETE of the given option into an empty query, which wpdb refuses.
+     */
+    public static function refuseDeleteOf(string $option): callable
+    {
+        return static fn ($query) => is_string($query)
+            && 0 === stripos(ltrim($query), 'DELETE')
+            && false !== strpos($query, "'" . $option . "'") ? '' : $query;
+    }
+
     private static function payload(string $psp_id, int $created_on): string
     {
         return bin2hex((string) json_encode([
