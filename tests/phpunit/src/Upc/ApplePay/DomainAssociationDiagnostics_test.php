@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 
 class DomainAssociationDiagnostics_test extends TestCase
 {
-    private const TEXT_KEYS = ['title', 'state_synced', 'state_not_synced', 'last_success', 'last_error', 'never', 'resync', 'resync_error', 'root_file'];
+    private const TEXT_KEYS = ['title', 'state_synced', 'state_not_synced', 'last_success', 'last_error', 'never', 'resync', 'resync_error', 'root_file', 'public_access'];
 
     /**
      * @var string[]
@@ -69,6 +69,27 @@ class DomainAssociationDiagnostics_test extends TestCase
                 $this->assertNotSame('', $mo->entries[$msgid]->translations[0] ?? '', $locale . ' ' . $msgid);
             }
         }
+    }
+
+    public function publicAccessTexts(): array
+    {
+        return [
+            'fr_FR' => ['fr_FR', "Apple doit pouvoir accéder publiquement à ce fichier. Il ne fonctionnera pas si l'accès est bloqué (pare-feu, filtrage IP, mot de passe, maintenance)."],
+            'en_US' => ['en_US', 'Apple must be able to reach this file publicly. It will not work if access is blocked (firewall, IP filtering, password, maintenance).'],
+            'it_IT' => ['it_IT', "Apple deve poter accedere pubblicamente a questo file. Non funzionerà se l'accesso è bloccato (firewall, filtro IP, password, manutenzione)."],
+            'es_ES' => ['es_ES', 'Apple debe poder acceder públicamente a este archivo. No funcionará si el acceso está bloqueado (cortafuegos, filtrado de IP, contraseña, mantenimiento).'],
+        ];
+    }
+
+    /**
+     * @dataProvider publicAccessTexts
+     */
+    public function testPublicAccessNoticeIsTheValidatedText(string $locale, string $expected): void
+    {
+        $mo = new \MO();
+        $this->assertTrue($mo->import_from_file(PAYPLUG_GATEWAY_PLUGIN_DIR . 'languages/payplug-' . $locale . '.mo'), $locale);
+
+        $this->assertSame($expected, $mo->translate('payplug_applepay_domain_public_access'));
     }
 
     public function testSynchronisedPayload(): void

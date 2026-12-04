@@ -794,6 +794,9 @@ msgstr "The synchronisation failed. Please try again or contact support."
 msgid "payplug_applepay_domain_root_file"
 msgstr "A verification file is already present at the root of your website: it is served by your web server."
 
+msgid "payplug_applepay_domain_public_access"
+msgstr "Apple must be able to reach this file publicly. It will not work if access is blocked (firewall, IP filtering, password, maintenance)."
+
 #: src/PayplugWoocommerceRequest.php:485
 #, php-format
 msgid "Payplug payment %1$s failed (%2$s: %3$s)."
