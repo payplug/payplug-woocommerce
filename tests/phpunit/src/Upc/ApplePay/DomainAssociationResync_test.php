@@ -17,6 +17,7 @@ class DomainAssociationResync_test extends TestCase
     {
         delete_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION);
         delete_option(WooCommerceDomainAssociationStorage::STATUS_OPTION);
+        delete_option(WooCommerceDomainAssociationStorage::PURGED_OPTION);
         parent::tearDown();
     }
 
@@ -85,12 +86,57 @@ class DomainAssociationResync_test extends TestCase
         $this->assertStringContainsString('malformed', $result['diagnostics']['last_error']);
     }
 
+    public function testNothingIsDownloadedWhileTheFileIsPurged(): void
+    {
+        (new WooCommerceDomainAssociationStorage())->purge();
+        $http = new ScriptedHttpClient([['status' => 200, 'body' => DomainAssociationFixtures::valid()]]);
+
+        $result = $this->resync($http)->handle();
+
+        $this->assertSame([], $http->calls);
+        $this->assertFalse($result['success']);
+        $this->assertSame(DomainAssociationResync::STATUS_DISABLED, $result['status']);
+        $this->assertSame('not_synced', $result['diagnostics']['state']);
+        $this->assertNull($result['diagnostics']['last_success_at']);
+        $this->assertSame(esc_html(__('payplug_applepay_domain_resync_disabled', 'payplug')), $result['diagnostics']['last_error']);
+        $this->assertSame(['success', 'status', 'diagnostics'], array_keys($result));
+        $this->assertFalse(get_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION));
+        $this->assertFalse(get_option(WooCommerceDomainAssociationStorage::STATUS_OPTION));
+    }
+
+    public function testTheDisabledMessageIsEscaped(): void
+    {
+        (new WooCommerceDomainAssociationStorage())->purge();
+        $filter = static fn ($translation, $text) => 'payplug_applepay_domain_resync_disabled' === $text ? '<b>off</b>' : $translation;
+        add_filter('gettext', $filter, 10, 2);
+
+        try {
+            $result = $this->resync(new ScriptedHttpClient([]))->handle();
+        } finally {
+            remove_filter('gettext', $filter, 10);
+        }
+
+        $this->assertSame('&lt;b&gt;off&lt;/b&gt;', $result['diagnostics']['last_error']);
+    }
+
+    public function testResyncDownloadsAgainOnceThePurgeIsCleared(): void
+    {
+        $storage = new WooCommerceDomainAssociationStorage();
+        $storage->purge();
+        $storage->clearPurged();
+
+        $result = $this->resync(new ScriptedHttpClient([['status' => 200, 'body' => DomainAssociationFixtures::valid()]]))->handle();
+
+        $this->assertTrue($result['success']);
+        $this->assertSame('updated', $result['status']);
+    }
+
     private function resync(ScriptedHttpClient $http): DomainAssociationResync
     {
         $storage = new WooCommerceDomainAssociationStorage();
         $service = new DomainAssociationService($http, $storage, new ArrayLogger());
         $factory = static fn () => $service;
 
-        return new DomainAssociationResync($factory, new DomainAssociationDiagnostics($factory, $storage, sys_get_temp_dir() . '/payplug_no_docroot'));
+        return new DomainAssociationResync($factory, new DomainAssociationDiagnostics($factory, $storage, sys_get_temp_dir() . '/payplug_no_docroot'), $storage);
     }
 }

@@ -2,10 +2,13 @@
 
 namespace Payplug\PayplugWoocommerce\Tests\phpunit\src\Upc\ApplePay;
 
+use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\ArrayLogger;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\DomainAssociationFixtures;
+use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\ScriptedHttpClient;
 use Payplug\PayplugWoocommerce\Upc\Adapters\WooCommerceDomainAssociationStorage;
 use Payplug\PayplugWoocommerce\Upc\ApplePay\DomainAssociationBootstrap;
 use Payplug\PayplugWoocommerce\Upc\ApplePay\DomainAssociationFirstSync;
+use Payplug\PayplugWoocommerce\Upc\ApplePay\DomainAssociationPurge;
 use Payplug\PayplugWoocommerce\Upc\ApplePay\DomainAssociationServer;
 use PayplugUnifiedCore\DataValues\DomainAssociationEnvironment;
 use PayplugUnifiedCore\Services\DomainAssociationService;
@@ -14,6 +17,7 @@ use PHPUnit\Framework\TestCase;
 class DomainAssociationBootstrap_test extends TestCase
 {
     private const SETTINGS = 'woocommerce_payplug_settings';
+    private const UPDATE_SETTINGS = 'update_option_woocommerce_payplug_settings';
 
     /**
      * @var mixed
@@ -25,6 +29,11 @@ class DomainAssociationBootstrap_test extends TestCase
      */
     private $server_globals;
 
+    /**
+     * @var int[]
+     */
+    private $user_ids = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -35,13 +44,19 @@ class DomainAssociationBootstrap_test extends TestCase
 
     protected function tearDown(): void
     {
-        delete_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION);
-        delete_option(WooCommerceDomainAssociationStorage::STATUS_OPTION);
         if (null === $this->settings) {
             delete_option(self::SETTINGS);
         } else {
             update_option(self::SETTINGS, $this->settings);
         }
+        delete_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION);
+        delete_option(WooCommerceDomainAssociationStorage::STATUS_OPTION);
+        delete_option(WooCommerceDomainAssociationStorage::PURGED_OPTION);
+        wp_set_current_user(0);
+        foreach ($this->user_ids as $user_id) {
+            wp_delete_user($user_id);
+        }
+        $this->user_ids = [];
         unset($_SERVER['REQUEST_URI'], $_SERVER['REQUEST_METHOD']);
         $_SERVER = $this->server_globals + $_SERVER;
         DomainAssociationBootstrap::reset();
@@ -162,6 +177,7 @@ class DomainAssociationBootstrap_test extends TestCase
         $_SERVER['REQUEST_URI'] = DomainAssociationServer::PATH;
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $syncs = count($this->callbacks('admin_init', 10, DomainAssociationFirstSync::class, 'maybe_sync'));
+        $purges = count($this->callbacks(self::UPDATE_SETTINGS, 10, DomainAssociationPurge::class, 'handle'));
 
         DomainAssociationBootstrap::boot();
         remove_filter('pre_option_' . self::SETTINGS, $count_reads);
@@ -169,9 +185,14 @@ class DomainAssociationBootstrap_test extends TestCase
         foreach ($added as $callback) {
             remove_action('admin_init', $callback['function']);
         }
+        $added_purges = array_slice($this->callbacks(self::UPDATE_SETTINGS, 10, DomainAssociationPurge::class, 'handle'), $purges);
+        foreach ($added_purges as $callback) {
+            remove_action(self::UPDATE_SETTINGS, $callback['function']);
+        }
 
         $this->assertSame(1, $read);
         $this->assertCount(1, $added);
+        $this->assertCount(1, $added_purges);
         foreach ($GLOBALS['wp_filter']['plugins_loaded']->callbacks as $callbacks) {
             foreach ($callbacks as $callback) {
                 $this->assertFalse(is_array($callback['function']) && $callback['function'][0] instanceof DomainAssociationServer);
@@ -239,6 +260,76 @@ class DomainAssociationBootstrap_test extends TestCase
         $this->assertCount(1, $this->callbacks('admin_init', 10, DomainAssociationFirstSync::class, 'maybe_sync'));
     }
 
+    public function testThePluginRegistersThePurgeOnTheSettingsUpdateWithBothValues(): void
+    {
+        $callbacks = $this->callbacks(self::UPDATE_SETTINGS, 10, DomainAssociationPurge::class, 'handle');
+
+        $this->assertCount(1, $callbacks);
+        $this->assertSame(2, $callbacks[0]['accepted_args']);
+    }
+
+    public function testSavingTheSettingsWithApplePayDisabledPurgesTheFileAndTheUrlAnswers404(): void
+    {
+        update_option(self::SETTINGS, self::settings(true));
+        $this->store_file();
+        $server = new DomainAssociationServer(DomainAssociationBootstrap::service_factory(), [DomainAssociationBootstrap::class, 'account_allows_apple_pay'], $this->missing_root());
+        $this->assertSame(200, $server->respond(DomainAssociationServer::PATH, 'GET')['status']);
+
+        update_option(self::SETTINGS, self::settings(false));
+
+        $this->assertSame(404, $server->respond(DomainAssociationServer::PATH, 'GET')['status']);
+        $diagnostics = DomainAssociationBootstrap::diagnostics()->diagnostics();
+        $this->assertSame('not_synced', $diagnostics['state']);
+        $this->assertNull($diagnostics['last_attempt_at']);
+        $this->assertNull($diagnostics['last_success_at']);
+        $this->assertTrue(DomainAssociationBootstrap::storage()->isPurged());
+    }
+
+    public function testSavingOtherSettingsKeepsTheFile(): void
+    {
+        update_option(self::SETTINGS, self::settings(true));
+        $this->store_file();
+        $settings = self::settings(true);
+        $settings['mode'] = '0';
+
+        update_option(self::SETTINGS, $settings);
+
+        $this->assertSame(DomainAssociationFixtures::valid(), DomainAssociationBootstrap::storage()->readContent());
+        $this->assertFalse(DomainAssociationBootstrap::storage()->isPurged());
+    }
+
+    public function testEnablingApplePayKeepsTheFile(): void
+    {
+        update_option(self::SETTINGS, self::settings(false));
+        $this->store_file();
+
+        update_option(self::SETTINGS, self::settings(true));
+
+        $this->assertSame(DomainAssociationFixtures::valid(), DomainAssociationBootstrap::storage()->readContent());
+        $this->assertSame(1793207042, DomainAssociationBootstrap::storage()->readStatus()['lastSuccessAt']);
+    }
+
+    public function testAnAdminVisitAfterThePurgeDoesNotDownloadTheFileUntilApplePayIsEnabledAgain(): void
+    {
+        update_option(self::SETTINGS, self::settings(true));
+        $this->store_file();
+        update_option(self::SETTINGS, self::settings(false));
+        $this->login_as('administrator');
+        $http = new ScriptedHttpClient([['status' => 200, 'body' => DomainAssociationFixtures::valid()]]);
+        $service = new DomainAssociationService($http, DomainAssociationBootstrap::storage(), new ArrayLogger());
+        $first_sync = new DomainAssociationFirstSync(static fn () => $service, DomainAssociationBootstrap::storage(), [DomainAssociationBootstrap::class, 'account_allows_apple_pay']);
+
+        $first_sync->maybe_sync();
+        $this->assertSame([], $http->calls);
+
+        update_option(self::SETTINGS, self::settings(true));
+        $first_sync->maybe_sync();
+
+        $this->assertCount(1, $http->calls);
+        $this->assertSame(DomainAssociationFixtures::valid(), DomainAssociationBootstrap::storage()->readContent());
+        $this->assertSame('synced', DomainAssociationBootstrap::diagnostics()->diagnostics()['state']);
+    }
+
     public function testNoScheduledTaskIsRegistered(): void
     {
         foreach ((array) _get_cron_array() as $hooks) {
@@ -249,6 +340,41 @@ class DomainAssociationBootstrap_test extends TestCase
         foreach (glob(PAYPLUG_GATEWAY_PLUGIN_DIR . 'src/Upc/ApplePay/*.php') as $file) {
             $this->assertStringNotContainsString('wp_schedule', (string) file_get_contents($file), $file);
         }
+    }
+
+    private static function settings(bool $apple_pay_active): array
+    {
+        return [
+            'enabled' => 'yes',
+            'mode' => '1',
+            'payment_methods' => [
+                'configuration' => ['apple_pay' => ['active' => $apple_pay_active]],
+                'permissions' => ['apple_pay' => ['enabled' => true]],
+            ],
+        ];
+    }
+
+    private function store_file(): void
+    {
+        update_option(WooCommerceDomainAssociationStorage::CONTENT_OPTION, DomainAssociationFixtures::valid(), false);
+        update_option(WooCommerceDomainAssociationStorage::STATUS_OPTION, ['lastAttemptAt' => 1793207042, 'lastSuccessAt' => 1793207042, 'lastError' => null], false);
+    }
+
+    private function missing_root(): string
+    {
+        return sys_get_temp_dir() . '/' . uniqid('payplug_docroot_');
+    }
+
+    private function login_as(string $role): void
+    {
+        $user_id = wp_insert_user([
+            'user_login' => uniqid('payplug_' . $role . '_'),
+            'user_pass' => wp_generate_password(),
+            'role' => $role,
+        ]);
+        $this->assertIsInt($user_id);
+        $this->user_ids[] = $user_id;
+        wp_set_current_user($user_id);
     }
 
     private function callbacks(string $hook, int $priority, string $class, string $method): array

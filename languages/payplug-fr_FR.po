@@ -1446,6 +1446,12 @@ msgstr "La synchronisation a échoué. Veuillez réessayer ou contacter le suppo
 msgid "payplug_applepay_domain_root_file"
 msgstr "Un fichier de vérification est déjà présent à la racine de votre site : il est servi par votre serveur web."
 
+msgid "payplug_applepay_domain_public_access"
+msgstr "Apple doit pouvoir accéder publiquement à ce fichier. Il ne fonctionnera pas si l'accès est bloqué (pare-feu, filtrage IP, mot de passe, maintenance)."
+
+msgid "payplug_applepay_domain_resync_disabled"
+msgstr "Apple Pay est désactivé : activez-le pour publier à nouveau le fichier de vérification."
+
 #: src/PayplugWoocommerceRequest.php:485
 #, php-format
 msgid "Payplug payment %1$s failed (%2$s: %3$s)."
