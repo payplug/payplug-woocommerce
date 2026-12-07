@@ -33,12 +33,14 @@ final class DomainAssociationBootstrap
     {
         (new DomainAssociationServer(self::service_factory(), [self::class, 'account_allows_apple_pay']))->maybe_serve();
         (new DomainAssociationFirstSync(self::service_factory(), self::storage(), [self::class, 'account_allows_apple_pay']))->register();
+        self::purge()->register();
 
         if (defined('WP_CLI') && WP_CLI) {
             $cli = '\WP_CLI';
             $cli::add_command('payplug', '\WP_CLI\Dispatcher\CommandNamespace');
             $cli::add_command('payplug apple-pay', new DomainAssociationCommand(
                 self::service_factory(),
+                self::storage(),
                 static function (string $message) use ($cli): void {
                     $cli::error($message);
                 },
@@ -101,9 +103,14 @@ final class DomainAssociationBootstrap
         return new DomainAssociationDiagnostics(self::service_factory(), self::storage());
     }
 
+    public static function purge(): DomainAssociationPurge
+    {
+        return new DomainAssociationPurge(self::storage(), new WooCommerceLogger());
+    }
+
     public static function resync(): DomainAssociationResync
     {
-        return new DomainAssociationResync(self::service_factory(), self::diagnostics());
+        return new DomainAssociationResync(self::service_factory(), self::diagnostics(), self::storage());
     }
 
     /**

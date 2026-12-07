@@ -65,6 +65,7 @@ final class DomainAssociationDiagnostics
                 'resync' => __('payplug_applepay_domain_resync', 'payplug'),
                 'resync_error' => __('payplug_applepay_domain_resync_error', 'payplug'),
                 'root_file' => __('payplug_applepay_domain_root_file', 'payplug'),
+                'public_access' => __('payplug_applepay_domain_public_access', 'payplug'),
             ],
         ];
     }
