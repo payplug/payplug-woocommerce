@@ -1,5 +1,6 @@
 ## Description
 <!-- Describe the changes introduced by this PR -->
+<!-- Changelog: if the PR targets `develop` (next release 3.4.0 or later) or a `release/<version>` branch of 3.4.0 or later, do not edit the changelog of release.json, the changelog of readme.txt or CHANGELOG-technical.md: the delivery skill generates the merchant lines and the technical lines from the branch prefix (`feature/` = Feat; `fix/` and `hotfix/` = Fix; `refactor/`, `patch/` and any other prefix = technical line) and the commit title. Keep one commit per PR, with the same title as the PR: the title keeps the `PRE-XXXX:` prefix (delivery removes it and the final (#NNNN) from merchant lines only), and for `feature/`, `fix/` and `hotfix/` it must read for a merchant, in English, because it becomes the Feat or Fix line. If the PR targets a `release/<version>` branch below 3.4.0, add your line to the changelog field of release.json as before. A PR whose base is `master` keeps the manual process until the team decides otherwise. -->
 
 ## Related Issue
 <!-- Link to the Jira ticket or GitHub issue -->
