@@ -22,6 +22,7 @@ multisite.xml.dist export-ignore
 phpcs.xml export-ignore
 phpcs.xml.dist export-ignore
 README.md export-ignore
+CHANGELOG-technical.md export-ignore
 wp-cli.local.yml export-ignore
 yarn.lock export-ignore
 tests export-ignore

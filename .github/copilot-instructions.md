@@ -17,6 +17,15 @@ This is PayPlug's official WooCommerce plugin. PayPlug is a Payment Service Prov
 - **WooCommerce order locking** — WooCommerce's `wc_transaction_query` / order-level locking is used in IPN handlers to prevent concurrent webhook processing. Do not flag as over-engineering.
 - **Custom gateway classes** — each payment method extends `WC_Payment_Gateway` (or a shared base class). Duplicate-looking methods across gateway classes are intentional; shared logic lives in the base class only.
 
+## Changelog
+
+- A PR whose base is `develop` (next release 3.4.0 or later) or a `release/<version>` branch of 3.4.0 or later does not edit the `changelog` field of `release.json`, the changelog of `readme.txt` or `CHANGELOG-technical.md`: the `delivery` skill generates the merchant lines (`changelog` field of `release.json`) and the technical lines (`CHANGELOG-technical.md`) from the branch prefix and the commit title. Flag such an edit, because it duplicates the generated line. The `version`, `wc_tested_up_to` and `wp_tested_up_to` fields of `release.json` are not part of this rule.
+- Branch prefix: `feature/` gives a merchant `Feat:` line; `fix/` and `hotfix/` give a merchant `Fix:` line; `refactor/`, `patch/` and any other prefix give a technical line. Flag a prefix that does not match the Type of Change of the PR, for example a bug fix on a branch with no known prefix.
+- A PR carries one commit, with the same title as the PR. The title keeps the `PRE-XXXX:` prefix: `delivery` removes it and the final `(#NNNN)` from merchant lines only, technical lines keep the ticket. For `feature/`, `fix/` and `hotfix/` branches, flag a title a merchant cannot read or that is not in English. Do not apply this to a technical branch.
+- Do not flag a missing changelog line on a PR whose base is `develop` (next release 3.4.0 or later) or a `release/<version>` branch of 3.4.0 or later. On a PR whose base is a `release/<version>` branch below 3.4.0, flag it if the `changelog` field of `release.json` does not carry its line.
+- A PR whose base is `master` keeps the manual process until the team decides otherwise: do not flag a changelog line or its absence either way.
+- Ticket numbers never go in the `changelog` field of `release.json`: it is public (`readme.txt` and the pre-release notes).
+
 ## Code Review Dimensions
 
 ### Security
