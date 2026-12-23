@@ -317,4 +317,15 @@ class Vue_test extends TestCase
 
         self::assertNull($this->payment_method((new Vue())->payplug_section_payment_methods(), 'applepay'));
     }
+
+    public function test_status_section_without_options_has_the_debug_check_disabled(): void
+    {
+        self::assertFalse((new Vue())->payplug_section_status()['enable_debug_check']);
+    }
+
+    public function test_status_section_follows_the_debug_option(): void
+    {
+        self::assertTrue((new Vue())->payplug_section_status(['debug' => true])['enable_debug_check']);
+        self::assertFalse((new Vue())->payplug_section_status(['debug' => false])['enable_debug_check']);
+    }
 }

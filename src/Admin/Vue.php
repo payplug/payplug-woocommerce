@@ -577,7 +577,7 @@ class Vue
     public function payplug_section_status($options = [])
     {
         $payplug_requirements = new PayplugGatewayRequirements(new PayplugGateway());
-        $checked = (bool) $options['debug'];
+        $checked = (bool) ($options['debug'] ?? false);
 
         $status = [
             'error' => !$this->payplug_requirements(),
