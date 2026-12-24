@@ -8,6 +8,7 @@ if (!defined('ABSPATH')) {
 }
 
 use Payplug\Authentication;
+use Payplug\Exception\HttpException;
 use Payplug\Exception\PayplugException;
 use Payplug\Payplug;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
@@ -88,6 +89,8 @@ class PayplugPermissions
      */
     public function clear_permissions()
     {
+        delete_transient($this->get_retry_key());
+
         return delete_transient($this->get_key());
     }
 
@@ -107,6 +110,12 @@ class PayplugPermissions
             return false;
         }
 
+        if ($this->is_retry_pending()) {
+            $this->permissions = [];
+
+            return false;
+        }
+
         try {
             $response = Authentication::getPermissions(new Payplug($this->current_key));
             $this->permissions = !empty($response) ? $response : [];
@@ -114,14 +123,68 @@ class PayplugPermissions
 
             return true;
         } catch (PayplugException $e) {
-
-            //logout
-            PayplugGateway::log(sprintf('Account request error from PayPlug API : %s', wc_print_r($e->getErrorObject(), true)), 'error');
-            PayplugWoocommerceHelper::payplug_logout();
             $this->permissions = [];
+            $this->handle_failure($e);
         }
 
         return false;
+    }
+
+    /**
+     * React to a failed permissions request.
+     *
+     * Only a refused key (401/403) logs the merchant out. Any other failure (API unreachable, server error,
+     * reply that is not JSON) is temporary: the settings are kept and the same key is not tried again for a minute,
+     * so an outage does not make every gateway call the API on every page.
+     *
+     * @param PayplugException $e
+     */
+    private function handle_failure(PayplugException $e): void
+    {
+        // Only HttpException has an error object, and it is null when the reply is not JSON.
+        $error = $e instanceof HttpException ? $e->getErrorObject() : null;
+        PayplugGateway::log(sprintf('Account request error from PayPlug API : %s', !empty($error) ? wc_print_r($error, true) : $e->getMessage()), 'error');
+
+        if ($e instanceof HttpException && in_array((int) $e->getCode(), [401, 403], true)) {
+            PayplugWoocommerceHelper::payplug_logout();
+
+            return;
+        }
+
+        set_transient($this->get_retry_key(), $this->get_key_hash(), MINUTE_IN_SECONDS);
+    }
+
+    /**
+     * Check if the current key already failed less than a minute ago.
+     * A new login or a refreshed token is another key, so it is not delayed.
+     *
+     * @return bool
+     */
+    private function is_retry_pending()
+    {
+        $failed_key_hash = get_transient($this->get_retry_key());
+
+        return is_string($failed_key_hash) && hash_equals($failed_key_hash, $this->get_key_hash());
+    }
+
+    /**
+     * Hash of the current key, so the key itself is not stored.
+     *
+     * @return string
+     */
+    private function get_key_hash()
+    {
+        return hash('sha256', $this->current_key);
+    }
+
+    /**
+     * Build the key of the transient that delays the next call after a failure.
+     *
+     * @return string
+     */
+    private function get_retry_key()
+    {
+        return $this->get_key() . '_retry';
     }
 
     /**
