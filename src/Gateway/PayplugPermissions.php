@@ -118,7 +118,15 @@ class PayplugPermissions
 
         try {
             $response = Authentication::getPermissions(new Payplug($this->current_key));
-            $this->permissions = !empty($response) ? $response : [];
+            if (empty($response)) {
+                // Nothing to cache: wait a minute, as after a failure, so each gateway does not call the API again.
+                $this->permissions = [];
+                $this->delay_next_request();
+
+                return false;
+            }
+
+            $this->permissions = $response;
             set_transient($this->get_key(), $this->permissions, DAY_IN_SECONDS);
 
             return true;
@@ -133,8 +141,8 @@ class PayplugPermissions
     /**
      * React to a failed permissions request.
      *
-     * Only a refused key (401/403) logs the merchant out. Any other failure (API unreachable, server error,
-     * reply that is not JSON) is temporary: the settings are kept and the same key is not tried again for a minute,
+     * Only a refused key (401, or 403 with an API error body) logs the merchant out. Any other failure (API
+     * unreachable, server error, reply that is not JSON, 403 from a proxy or firewall) is temporary: the settings are kept and the same key is not tried again for a minute,
      * so an outage does not make every gateway call the API on every page.
      *
      * @param PayplugException $e
@@ -143,14 +151,32 @@ class PayplugPermissions
     {
         // Only HttpException has an error object, and it is null when the reply is not JSON.
         $error = $e instanceof HttpException ? $e->getErrorObject() : null;
-        PayplugGateway::log(sprintf('Account request error from PayPlug API : %s', !empty($error) ? wc_print_r($error, true) : $e->getMessage()), 'error');
 
-        if ($e instanceof HttpException && in_array((int) $e->getCode(), [401, 403], true)) {
+        // Not PayplugGateway::log(): the gateway sets its logging flag after building this object, so the first
+        // gateway of a request would drop the message.
+        wc_get_logger()->error(
+            sprintf('Account request error from PayPlug API : %s', !empty($error) ? wc_print_r($error, true) : $e->getMessage()),
+            ['source' => 'payplug_gateway']
+        );
+
+        // A 403 without an API error body comes from something between the shop and the API (proxy, firewall, CDN).
+        $is_refused_key = $e instanceof HttpException
+            && (401 === (int) $e->getCode() || (403 === (int) $e->getCode() && !empty($error)));
+
+        if ($is_refused_key) {
             PayplugWoocommerceHelper::payplug_logout();
 
             return;
         }
 
+        $this->delay_next_request();
+    }
+
+    /**
+     * Do not request the permissions again with the current key for a minute.
+     */
+    private function delay_next_request(): void
+    {
         set_transient($this->get_retry_key(), $this->get_key_hash(), MINUTE_IN_SECONDS);
     }
 
