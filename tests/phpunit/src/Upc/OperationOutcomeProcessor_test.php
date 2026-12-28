@@ -22,6 +22,7 @@ class OperationOutcomeProcessor_test extends TestCase
         $this->order->add_product(\WC_Helper_Product::create_simple_product(), 1);
         $this->order->set_total(50.00);
         $this->order->set_status('pending');
+        $this->order->set_payment_method('payplug');
         $this->order->update_meta_data('_payplug_upc_operation_id', self::OPERATION_ID);
         $this->order->save();
         parent::setUp();
@@ -90,6 +91,24 @@ class OperationOutcomeProcessor_test extends TestCase
 
         $this->assertSame(OperationOutcomeProcessor::APPLIED, $result);
         $this->assertSame('processing', $this->reload()->get_status());
+    }
+
+    public function testAFailedOutcomeLeavesAnOrderRepaidByBankTransferUntouchedAndALatePaidOneStillCompletesIt(): void
+    {
+        $this->order->set_payment_method('bacs');
+        $this->order->set_status('on-hold');
+        $this->order->save();
+        $processor = new OperationOutcomeProcessor();
+
+        $processor->process($this->operation('0300', PaymentOutcome::FAILED));
+
+        $this->assertSame('on-hold', $this->reload()->get_status());
+        $this->assertSame('', $this->reload()->get_meta('_payplug_upc_treated'));
+
+        $processor->process($this->operation('0000', PaymentOutcome::PAID));
+
+        $this->assertSame('processing', $this->reload()->get_status());
+        $this->assertSame(self::OPERATION_ID, $this->reload()->get_transaction_id());
     }
 
     public function testAnAlreadyTreatedOperationIsNotAppliedAgain(): void

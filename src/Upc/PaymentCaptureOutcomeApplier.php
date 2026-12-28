@@ -2,6 +2,7 @@
 
 namespace Payplug\PayplugWoocommerce\Upc;
 
+use Automattic\WooCommerce\Caches\OrderCache;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
 use Payplug\PayplugWoocommerce\Upc\Adapters\WooCommerceLogger;
 use Payplug\PayplugWoocommerce\Upc\Adapters\WooCommerceOrderStateMutator;
@@ -172,6 +173,8 @@ class PaymentCaptureOutcomeApplier
      */
     private function persist_operation(\WC_Order $order, array $data, string $exec_code, string $outcome, bool $save_card = false, bool $three_ds = false): void
     {
+        self::supersede_retail_transaction($order);
+
         $operation_id = self::extract_operation_id($data);
         $operation_id_alt = isset($data['operationIds']) && is_array($data['operationIds']) && isset($data['operationIds'][0]) && is_scalar($data['operationIds'][0])
             ? (string) $data['operationIds'][0]
@@ -265,6 +268,49 @@ class PaymentCaptureOutcomeApplier
         } catch (PaymentNotFoundException $e) {
             (new WooCommerceLogger())->error(sprintf('UPC operation "%s" could not be persisted for order #%s: %s', $operation_id, $order->get_id(), $e->getMessage()));
         }
+    }
+
+    /**
+     * The order's transaction id still names an earlier Retail attempt: its late failure
+     * notification must no longer match the order. When that attempt was paid during the API
+     * call, the id is kept: refunds need it.
+     */
+    private static function supersede_retail_transaction(\WC_Order $order): void
+    {
+        $current = self::read_stored_order($order);
+
+        if (!$current instanceof \WC_Order) {
+            return;
+        }
+
+        if (!$current->is_paid() && '' !== (string) $current->get_transaction_id()) {
+            $current->set_transaction_id('');
+            $current->save();
+        }
+
+        // With orders stored as posts, a later save() of the caller's object would write its old
+        // id back, because WooCommerce fills in missing post meta from the object.
+        $order->get_data_store()->read($order);
+    }
+
+    /**
+     * Another request may have saved the order since this one loaded it. wc_get_order() alone
+     * would answer from this request's caches, so they are emptied first.
+     */
+    private static function read_stored_order(\WC_Order $order): ?\WC_Order
+    {
+        $order_id = $order->get_id();
+
+        clean_post_cache($order_id);
+        $order->get_data_store()->clear_cached_data([$order_id]);
+
+        if (class_exists(OrderCache::class)) {
+            wc_get_container()->get(OrderCache::class)->remove($order_id);
+        }
+
+        $stored = wc_get_order($order_id);
+
+        return $stored instanceof \WC_Order ? $stored : null;
     }
 
     /**

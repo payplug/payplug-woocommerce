@@ -20,6 +20,7 @@ class UpcWebhook_test extends \WP_Ajax_UnitTestCase
         $this->order = wc_create_order();
         $this->order->set_total(50.00);
         $this->order->set_status('pending');
+        $this->order->set_payment_method('payplug');
         // Bound by PaymentCaptureOutcomeApplier at payment-creation time; the webhook only
         // accepts a notification for an operation the order is already bound to.
         $this->order->update_meta_data('_payplug_upc_operation_id', self::OPERATION_ID);

@@ -76,10 +76,24 @@ class WooCommerceOrderStateMutator implements IOrderStateMutator
             // persisted as order meta by WooCommercePaymentRepository::save(), called just before
             // this method on every path (synchronous checkout and webhook alike).
             $order->payment_complete((string) $order->get_meta('_payplug_upc_operation_id'));
-
-            return;
+        } elseif (PaymentOutcome::FAILED === $outcome && !self::is_current_attempt($order)) {
+            (new WooCommerceLogger())->info(sprintf(
+                'UPC failure ignored for order #%s (payment method %s, current transaction %s).',
+                $orderId,
+                $order->get_payment_method(),
+                $order->get_transaction_id()
+            ));
+        } else {
+            $order->update_status(self::OUTCOME_TO_STATUS[$outcome]);
         }
+    }
 
-        $order->update_status(self::OUTCOME_TO_STATUS[$outcome]);
+    /**
+     * PaymentCaptureOutcomeApplier::persist_operation() empties the transaction id when a UPC
+     * payment is created: a transaction id on an unpaid order names a newer Retail attempt.
+     */
+    private static function is_current_attempt(\WC_Order $order): bool
+    {
+        return 'payplug' === $order->get_payment_method() && '' === (string) $order->get_transaction_id();
     }
 }
