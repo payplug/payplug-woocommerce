@@ -2,10 +2,13 @@
 
 namespace Payplug\PayplugWoocommerce\Tests\phpunit\src;
 
+use Payplug\Core\HttpClient;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
+use Payplug\PayplugWoocommerce\PayplugWoocommerceRequest;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\FakeGateway;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\FakePayment;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\PayplugWoocommerceRequestDouble;
+use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\SdkHttpFake;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\WooCommerceAjaxFixtures;
 use Payplug\Resource\PaymentPaymentFailure;
 use PHPUnit\Framework\TestCase;
@@ -202,6 +205,36 @@ class PayplugWoocommerceRequest_test extends TestCase
 
         self::assertFalse($response['died']);
         self::assertSame(['init_api'], $this->request->calls);
+    }
+
+    public function test_init_api_without_a_key_sends_the_error_and_keeps_the_settings(): void
+    {
+        $settings = [
+            'mode' => true,
+            'api_key' => '{"test":"test_jwt"}',
+            'jwt' => '{"test":{"access_token":"test_jwt"}}',
+            'oauth_client_data' => '{"live":{"client_id":"id_live","client_secret":"secret_live"}}',
+        ];
+        update_option('woocommerce_payplug_settings', $settings);
+        $request = new class () extends PayplugWoocommerceRequest {
+            public function run(): void
+            {
+                $this->init_api();
+            }
+        };
+        $previous_handler = HttpClient::$REQUEST_HANDLER;
+        $http = new SdkHttpFake(['/oauth2/token' => [['body' => '{"error":"invalid_client"}', 'status' => 401]]]);
+        HttpClient::$REQUEST_HANDLER = $http;
+
+        try {
+            $response = $this->capture_ajax([$request, 'run']);
+        } finally {
+            HttpClient::$REQUEST_HANDLER = $previous_handler;
+        }
+
+        self::assertSame(['success' => false, 'data' => 'Expected string values for the token.'], $response['body']);
+        self::assertSame($settings, get_option('woocommerce_payplug_settings'));
+        self::assertSame(0, $http->count('/oauth2/token'));
     }
 
     /**
@@ -627,6 +660,39 @@ class PayplugWoocommerceRequest_test extends TestCase
         self::assertTrue($response['body']['success']);
         self::assertSame(esc_url_raw($order->get_cancel_order_url_raw()), $response['body']['data']['cancel']);
         self::assertSame(['create_payment'], $this->request->calls);
+    }
+
+    public function test_create_payment_intent_answers_an_error_when_the_gateway_has_no_api(): void
+    {
+        $order = $this->make_order();
+        $order->set_currency('EUR');
+        $order->save();
+        $this->own_in_session($order);
+        $gateway = new FakeGateway('apple_pay');
+        $request = new class ($gateway) extends PayplugWoocommerceRequest {
+            private $gateway_double;
+
+            public function __construct($gateway_double)
+            {
+                $this->gateway_double = $gateway_double;
+            }
+
+            protected function get_payplug_gateway($id)
+            {
+                return $this->gateway_double;
+            }
+        };
+        $_POST = [
+            'woocommerce-process-checkout-nonce' => $this->checkout_nonce(),
+            'order_id' => (string) $order->get_id(),
+            'gateway' => 'apple_pay',
+        ];
+
+        $response = $this->capture_ajax([$request, 'create_payment_intent']);
+
+        self::assertFalse($response['body']['success']);
+        self::assertSame(__('Payment processing failed. Please retry.', 'payplug'), $response['body']['data']);
+        self::assertSame('', wc_get_order($order->get_id())->get_transaction_id());
     }
 
     public function test_create_payment_intent_logged_in_customer_without_key_is_allowed(): void

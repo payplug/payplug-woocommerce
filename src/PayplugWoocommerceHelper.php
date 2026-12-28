@@ -9,10 +9,12 @@ if (!defined('ABSPATH')) {
 
 use Payplug\Authentication;
 use Payplug\Exception\ForbiddenException;
+use Payplug\Exception\PayplugException;
 use Payplug\Payplug;
 use Payplug\PayplugWoocommerce\Gateway\PayplugGateway;
 use Payplug\PayplugWoocommerce\Gateway\PayplugGatewayOney3x;
 use Payplug\PayplugWoocommerce\Gateway\PayplugPermissions;
+use Payplug\PayplugWoocommerce\Service\Api;
 use Payplug\PayplugWoocommerce\Traits\ServiceGetter;
 use Payplug\Resource\APIResource;
 use PayplugUnifiedCore\Utilities\Helpers\AmountHelper;
@@ -671,16 +673,42 @@ class PayplugWoocommerceHelper
             return [];
         }
 
-        try {
-            $parameters_account = Authentication::getAccount(new Payplug($key));
-            self::set_transient_data($parameters_account, $options);
-        } catch (\Payplug\Exception\UnauthorizedException $e) {
-            self::exception_handler_400_logout($e->getCode(), __('payplug_enable_feature', 'payplug'), sprintf('Account request error from PayPlug API : %s <br><b> ' . __('Successfully logged out.', 'payplug') . '</b>', wc_print_r($e->getMessage(), true)));
-        } catch (\Payplug\Exception\ConfigurationNotSetException $e) {
-        } catch (\Payplug\Exception\ForbiddenException $e) {
-        } catch (\Payplug\Exception\ForbiddenException $e) {
-            return [];
+        self::request_account_data($key, $mode, $options);
+    }
+
+    /**
+     * Request the account and cache it.
+     *
+     * Runs from plugins_loaded on every request while the cache is empty, so no SDK failure may escape. See
+     * Api::is_logout_required() for the failures that log the merchant out. After any other failure or a reply without
+     * permissions, the settings are kept and the same key is not tried again for a minute.
+     */
+    private static function request_account_data(string $key, string $mode, array $options): void
+    {
+        $retry_key = self::get_transient_key($options) . '_retry';
+        $key_hash = hash('sha256', $key);
+        if (get_transient($retry_key) === $key_hash) {
+            return;
         }
+
+        try {
+            $response = Authentication::getAccount(new Payplug($key));
+            if (isset($response['httpResponse']['permissions'])) {
+                self::set_transient_data($response, $options);
+
+                return;
+            }
+        } catch (PayplugException $e) {
+            $api = new Api();
+            $api->log_account_failure($e);
+            if ($api->is_logout_required($e, $mode)) {
+                self::payplug_logout();
+
+                return;
+            }
+        }
+
+        set_transient($retry_key, $key_hash, MINUTE_IN_SECONDS);
     }
 
     /**

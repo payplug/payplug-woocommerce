@@ -10,6 +10,11 @@ class FakeGateway extends \WC_Payment_Gateway
     public $domain_name = 'shop.example.test';
 
     /**
+     * @var \Payplug\PayplugWoocommerce\Gateway\PayplugApi|null null as on a gateway built while the merchant is logged out
+     */
+    public $payplug_api;
+
+    /**
      * @var int[]
      */
     public $processed = [];
