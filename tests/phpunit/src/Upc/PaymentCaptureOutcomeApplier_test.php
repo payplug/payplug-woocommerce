@@ -16,10 +16,14 @@ class PaymentCaptureOutcomeApplier_test extends TestCase
     /** @var \WC_Order */
     private $order;
 
+    /** @var callable[] */
+    private $storage_filters = [];
+
     protected function setUp(): void
     {
         $this->order = wc_create_order();
         $this->order->set_status('pending');
+        $this->order->set_payment_method('payplug');
         $this->order->save();
         parent::setUp();
     }
@@ -33,6 +37,9 @@ class PaymentCaptureOutcomeApplier_test extends TestCase
         delete_transient('payplug_upc_redirect_html_' . $this->order->get_id());
         delete_option('woocommerce_payplug_settings');
         $this->order->delete(true);
+        foreach ($this->storage_filters as $option => $filter) {
+            remove_filter('pre_option_' . $option, $filter);
+        }
         parent::tearDown();
     }
 
@@ -52,6 +59,129 @@ class PaymentCaptureOutcomeApplier_test extends TestCase
         $this->assertStringContainsString('order_key=' . $this->order->get_order_key(), $result['redirect']);
         $this->assertSame('<html>3ds form</html>', get_transient('payplug_upc_redirect_html_' . $this->order->get_id()));
         $this->assertSame('pending', $this->reload()->get_status());
+    }
+
+    /**
+     * @dataProvider acceptedCreations
+     */
+    public function testAHostedFieldsAttemptSupersedesTheRetailTransaction(string $body): void
+    {
+        $this->order->set_transaction_id('pay_retail');
+        $this->order->save();
+
+        (new PaymentCaptureOutcomeApplier())->apply($this->order, new PaymentOutput(200, $body, 'https://bank.example.test/challenge', null, null));
+
+        $this->assertSame('', $this->reload()->get_transaction_id());
+    }
+
+    public function acceptedCreations(): array
+    {
+        return [
+            'bound operation' => ['{"id":"op_1","execCode":"0001"}'],
+            'no usable operation id' => ['{}'],
+        ];
+    }
+
+    /**
+     * @dataProvider orderStorages
+     */
+    public function testARetailPaymentLandingDuringTheApiCallKeepsItsTransactionId(array $storage): void
+    {
+        $this->use_retail_order($storage);
+        $this->in_another_request(function (): void {
+            $this->reload()->payment_complete('pay_paid');
+        });
+
+        (new PaymentCaptureOutcomeApplier())->apply($this->order, new PaymentOutput(200, '{"id":"op_1","execCode":"0001"}', 'https://bank.example.test/challenge', null, null));
+        $this->order->save();
+
+        $stored = $this->reload_from_database();
+        $this->assertSame('pay_paid', $stored->get_transaction_id());
+        $this->assertTrue($stored->is_paid());
+    }
+
+    public function testAFailedOutcomeDoesNotFailAnOrderPaidByRetailDuringTheApiCall(): void
+    {
+        $this->use_retail_order([]);
+        $this->in_another_request(function (): void {
+            $this->reload()->payment_complete('pay_paid');
+        });
+
+        (new PaymentCaptureOutcomeApplier())->apply($this->order, new PaymentOutput(200, '{"id":"op_1","execCode":"9999"}', null, null, null));
+
+        $stored = $this->reload_from_database();
+        $this->assertTrue($stored->is_paid());
+        $this->assertSame('pay_paid', $stored->get_transaction_id());
+        wc_clear_notices();
+    }
+
+    /**
+     * @dataProvider orderStorages
+     */
+    public function testSavingTheCallersOrderAgainDoesNotRestoreTheSupersededTransaction(array $storage): void
+    {
+        $this->use_retail_order($storage);
+
+        (new PaymentCaptureOutcomeApplier())->apply($this->order, new PaymentOutput(200, '{"id":"op_1","execCode":"0001"}', 'https://bank.example.test/challenge', null, null));
+        $this->order->save();
+
+        $this->assertSame('', $this->reload_from_database()->get_transaction_id());
+    }
+
+    /**
+     * @dataProvider orderStorages
+     */
+    public function testSavingTheCallersOrderAgainDoesNotClearANewerTransaction(array $storage): void
+    {
+        $this->use_retail_order($storage);
+        (new PaymentCaptureOutcomeApplier())->apply($this->order, new PaymentOutput(200, '{"id":"op_1","execCode":"0001"}', 'https://bank.example.test/challenge', null, null));
+        $newer = $this->reload();
+        $newer->set_transaction_id('pay_newer');
+        $newer->save();
+
+        $this->order->save();
+
+        $this->assertSame('pay_newer', $this->reload_from_database()->get_transaction_id());
+    }
+
+    public function orderStorages(): array
+    {
+        $tables = ['woocommerce_custom_orders_table_enabled' => 'yes'];
+
+        return [
+            'order tables' => [$tables],
+            'order tables with data caching' => [$tables + ['woocommerce_hpos_datastore_caching_enabled' => 'yes']],
+            'order tables synchronised with posts' => [$tables + ['woocommerce_custom_orders_table_data_sync_enabled' => 'yes']],
+            'posts' => [['woocommerce_custom_orders_table_enabled' => 'no']],
+        ];
+    }
+
+    public function testAnOrderDeletedDuringTheApiCallDoesNotBreakTheResponse(): void
+    {
+        $this->order->set_transaction_id('pay_retail');
+        $this->order->save();
+        $order = $this->reload();
+        $this->in_another_request(function (): void {
+            $this->reload()->delete(true);
+        });
+
+        $result = (new PaymentCaptureOutcomeApplier())->apply($order, new PaymentOutput(200, '{"id":"op_1","execCode":"0001"}', 'https://bank.example.test/challenge', null, null));
+
+        $this->assertSame('success', $result['result']);
+        wp_cache_flush();
+        $this->assertFalse(wc_get_order($order->get_id()));
+    }
+
+    public function testDirectFailureAfterARetailAttemptStillFailsTheOrder(): void
+    {
+        $this->order->set_transaction_id('pay_retail');
+        $this->order->save();
+
+        $result = (new PaymentCaptureOutcomeApplier())->apply($this->order, new PaymentOutput(200, '{"id":"op_direct_2","execCode":"9999"}', null, null, null));
+
+        $this->assertSame('failure', $result['result']);
+        $this->assertSame('failed', $this->reload()->get_status());
+        wc_clear_notices();
     }
 
     public function testRedirectHtmlBindsTheOperationIdToTheOrderAsThreeDsPending(): void
@@ -378,6 +508,44 @@ class PaymentCaptureOutcomeApplier_test extends TestCase
         (new PaymentCaptureOutcomeApplier())->apply($this->reload(), $second_output, false);
 
         $this->assertSame('', $this->reload()->get_meta('_payplug_uhf_save_card'));
+    }
+
+    /**
+     * Replace the order with one kept in the given storage, as a request holds it after an earlier Retail attempt.
+     *
+     * @param array<string, string> $storage WooCommerce options selecting the storage
+     */
+    private function use_retail_order(array $storage): void
+    {
+        $this->order->delete(true);
+        foreach ($storage as $option => $value) {
+            $this->storage_filters[$option] = static fn (): string => $value;
+            add_filter('pre_option_' . $option, $this->storage_filters[$option]);
+        }
+
+        $order = wc_create_order();
+        $order->set_payment_method('payplug');
+        $order->set_transaction_id('pay_retail');
+        $order->save();
+        $this->order = wc_get_order($order->get_id());
+    }
+
+    /**
+     * Run a change as a concurrent request would: the database is updated, this request's object cache is not.
+     */
+    private function in_another_request(callable $change): void
+    {
+        global $wp_object_cache;
+        $cache = clone $wp_object_cache;
+        $change();
+        $wp_object_cache = $cache;
+    }
+
+    private function reload_from_database(): \WC_Order
+    {
+        wp_cache_flush();
+
+        return $this->reload();
     }
 
     private function prepare_snapshot_order(): void

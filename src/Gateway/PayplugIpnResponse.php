@@ -79,14 +79,11 @@ class PayplugIpnResponse
         if (!$lock_id) {
             return;
         }
-        $this->gateway->response->process_payment($resource, false, 'ipn');
 
-        Lock::delete_lock($lock_id);
-        $waiting_requests = Lock::get_lock_by_payment_id($resource->id);
-
-        if ($waiting_requests) {
+        try {
+            $this->gateway->response->process_payment($resource, false, 'ipn');
+        } finally {
             Lock::delete_lock_by_payment_id($resource->id);
-            $this->gateway->validate_payment($resource->metadata['order_id'], false, true);
         }
     }
 

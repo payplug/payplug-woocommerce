@@ -301,12 +301,57 @@ class PayplugGateway extends WC_Payment_Gateway_CC
             }
 
             $lock_id = Lock::handle_insert($save_request, $transaction_id);
-            if (!$lock_id) {
-                return;
+            if ($lock_id) {
+                $this->process_locked_payment($order_id, $transaction_id, $lock_id);
             }
+        }
+    }
+
+    /**
+     * Process a payment whose lock is held, then release it together with the requests that waited on it.
+     *
+     * @param int|string $order_id
+     * @param string $transaction_id
+     * @param int|string $lock_id
+     *
+     * @throws \WC_Data_Exception
+     */
+    private function process_locked_payment($order_id, $transaction_id, $lock_id): void
+    {
+        try {
+            $payment = $this->retrieve_locked_payment($order_id, $transaction_id, $lock_id);
+            if ($payment) {
+                $this->response->process_payment($payment);
+            }
+        } finally {
+            \Payplug\PayplugWoocommerce\Model\Lock::delete_lock_by_payment_id($transaction_id);
+        }
+    }
+
+    /**
+     * Retrieve a payment whose lock is held.
+     *
+     * A notification that finds the lock is acknowledged without being processed: when one arrived
+     * during a failed attempt, a second attempt is made on its behalf, one second later so that a
+     * short API fault can pass.
+     *
+     * @param int|string $order_id
+     * @param string $transaction_id
+     * @param int|string $lock_id
+     *
+     * @return null|PaymentResource
+     */
+    private function retrieve_locked_payment($order_id, $transaction_id, $lock_id)
+    {
+        $attempts = 0;
+        do {
+            if ($attempts > 0) {
+                sleep(1);
+            }
+            $attempts++;
 
             try {
-                $payment = $this->payplug_api->payment_retrieve($transaction_id);
+                return $this->payplug_api->payment_retrieve($transaction_id);
             } catch (\Exception $e) {
                 self::log(
                     sprintf(
@@ -315,20 +360,10 @@ class PayplugGateway extends WC_Payment_Gateway_CC
                         $e->getMessage()
                     )
                 );
-
-                return;
             }
+        } while ($attempts < 2 && \Payplug\PayplugWoocommerce\Model\Lock::locked($transaction_id, $lock_id));
 
-            $this->response->process_payment($payment);
-
-            \Payplug\PayplugWoocommerce\Model\Lock::delete_lock($lock_id);
-            $waiting_requests = \Payplug\PayplugWoocommerce\Model\Lock::get_lock_by_payment_id($transaction_id);
-
-            if ($waiting_requests) {
-                \Payplug\PayplugWoocommerce\Model\Lock::delete_lock_by_payment_id($transaction_id);
-                $this->validate_payment($order_id, false);
-            }
-        }
+        return null;
     }
 
     /**
@@ -1054,6 +1089,12 @@ class PayplugGateway extends WC_Payment_Gateway_CC
             PayplugWoocommerceHelper::is_pre_30()
                 ? update_post_meta($order_id, '_transaction_id', $payment->id)
                 : $order->set_transaction_id($payment->id);
+
+            // Checkout has already set the method, with the merchant's own title: keep it.
+            if ($order->get_payment_method() !== $this->id) {
+                $order->set_payment_method($this->id);
+                $order->set_payment_method_title($this->method_title);
+            }
 
             if (is_callable([$order, 'save'])) {
                 $order->save();
