@@ -23,6 +23,7 @@ class PaymentReconciler_test extends TestCase
         $this->order->add_product(\WC_Helper_Product::create_simple_product(), 1);
         $this->order->set_total(50.00);
         $this->order->set_status('pending');
+        $this->order->set_payment_method('payplug');
         $this->order->update_meta_data('_payplug_upc_operation_id', 'op_pending_123');
         $this->order->update_meta_data('_payplug_upc_outcome', PaymentOutcome::THREE_DS_PENDING);
         $this->order->save();

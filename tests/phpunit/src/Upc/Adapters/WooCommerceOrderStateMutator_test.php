@@ -19,6 +19,7 @@ class WooCommerceOrderStateMutator_test extends TestCase
         // order with zero items needs_processing() defaults to false.
         $this->order->add_product(\WC_Helper_Product::create_simple_product(), 1);
         $this->order->set_status('pending');
+        $this->order->set_payment_method('payplug');
         $this->order->save();
         parent::setUp();
     }
@@ -81,6 +82,56 @@ class WooCommerceOrderStateMutator_test extends TestCase
         (new WooCommerceOrderStateMutator())->apply((string) $this->order->get_id(), PaymentOutcome::FAILED);
 
         $this->assertSame('failed', $this->reload()->get_status());
+    }
+
+    /**
+     * @dataProvider provideOrdersMovedOnToAnotherPayment
+     */
+    public function testAFailureIsIgnoredOnceTheOrderHasMovedOnToAnotherPayment(string $method, string $transaction_id): void
+    {
+        $this->move_on_to($method, $transaction_id);
+        $notes = count(wc_get_order_notes(['order_id' => $this->order->get_id()]));
+
+        (new WooCommerceOrderStateMutator())->apply((string) $this->order->get_id(), PaymentOutcome::FAILED);
+
+        $this->assertSame('on-hold', $this->reload()->get_status());
+        $this->assertCount($notes, wc_get_order_notes(['order_id' => $this->order->get_id()]));
+    }
+
+    /**
+     * @dataProvider provideOrdersMovedOnToAnotherPayment
+     */
+    public function testALatePaidOutcomeStillCompletesTheOrderAfterAnIgnoredFailure(string $method, string $transaction_id): void
+    {
+        $this->move_on_to($method, $transaction_id);
+
+        (new WooCommerceOrderStateMutator())->apply((string) $this->order->get_id(), PaymentOutcome::FAILED);
+        (new WooCommerceOrderStateMutator())->apply((string) $this->order->get_id(), PaymentOutcome::PAID);
+
+        $order = $this->reload();
+        $this->assertSame('processing', $order->get_status());
+        $this->assertSame('op_1', $order->get_transaction_id());
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public function provideOrdersMovedOnToAnotherPayment(): array
+    {
+        return [
+            'bank transfer' => ['bacs', ''],
+            'Bancontact' => ['bancontact', 'pay_2'],
+            'card paid through the Retail API' => ['payplug', 'pay_2'],
+        ];
+    }
+
+    private function move_on_to(string $method, string $transaction_id): void
+    {
+        $this->order->update_meta_data('_payplug_upc_operation_id', 'op_1');
+        $this->order->set_payment_method($method);
+        $this->order->set_transaction_id($transaction_id);
+        $this->order->set_status('on-hold');
+        $this->order->save();
     }
 
     public function testThreeDsPendingLeavesTheOrderUntouched(): void

@@ -119,6 +119,7 @@ class UpcCheckoutReturn_test extends TestCase
         $order->set_currency('USD');
         $order->set_total(50.00);
         $order->set_status($status);
+        $order->set_payment_method('payplug');
         $order->update_meta_data('_payplug_upc_operation_id', 'op_received_1');
         $order->update_meta_data('_payplug_upc_outcome', PaymentOutcome::THREE_DS_PENDING);
         $order->save();

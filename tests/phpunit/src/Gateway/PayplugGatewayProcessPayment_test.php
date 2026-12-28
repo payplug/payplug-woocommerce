@@ -3,9 +3,11 @@
 namespace Payplug\PayplugWoocommerce\Tests\phpunit\src\Gateway;
 
 use Payplug\PayplugWoocommerce\Gateway\PayplugGateway;
+use Payplug\PayplugWoocommerce\Gateway\PayplugResponse;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\FakePayment;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\PayplugWoocommerceRequestDouble;
 use Payplug\PayplugWoocommerce\Tests\phpunit\src\Support\WooCommerceAjaxFixtures;
+use Payplug\Resource\Payment;
 use PHPUnit\Framework\TestCase;
 
 class PayplugGatewayProcessPayment_test extends TestCase
@@ -65,6 +67,82 @@ class PayplugGatewayProcessPayment_test extends TestCase
         } catch (\Exception $e) {
             self::assertSame(0, $this->session_order_id());
         }
+    }
+
+    /**
+     * @dataProvider methods_before_the_saved_card
+     */
+    public function test_a_declined_saved_card_fails_the_order(string $method, string $title, string $expected_title): void
+    {
+        $customer_id = $this->make_customer();
+        $order = $this->make_order(['payment_method' => $method, 'customer_id' => $customer_id]);
+        $order->set_currency('EUR');
+        $order->set_payment_method_title($title);
+        $order->save();
+        $token = $this->make_token($customer_id);
+        $gateway = $this->make_gateway();
+        $gateway->method_title = 'PayPlug';
+        $gateway->payplug_api = $this->declining_api();
+        $gateway->response = new PayplugResponse($gateway);
+        $_POST['wc-payplug-payment-token'] = (string) $token->get_id();
+
+        try {
+            $gateway->process_payment($order->get_id());
+        } finally {
+            $token->delete(true);
+        }
+
+        $order = wc_get_order($order->get_id());
+        self::assertSame('failed', $order->get_status());
+        self::assertSame('payplug', $order->get_payment_method());
+        self::assertSame($expected_title, $order->get_payment_method_title());
+        self::assertSame('pay_declined', $order->get_transaction_id());
+    }
+
+    public function methods_before_the_saved_card(): array
+    {
+        return [
+            'no method' => ['', '', 'PayPlug'],
+            'bank transfer' => ['bacs', 'Virement bancaire', 'PayPlug'],
+            'card, title set by the merchant' => ['payplug', 'Carte bancaire', 'Carte bancaire'],
+        ];
+    }
+
+    private function make_token(int $customer_id): \WC_Payment_Token_CC
+    {
+        $token = new \WC_Payment_Token_CC();
+        $token->set_token('card_test');
+        $token->set_gateway_id('payplug');
+        $token->set_card_type('visa');
+        $token->set_last4('4242');
+        $token->set_expiry_month('12');
+        $token->set_expiry_year('2099');
+        $token->set_user_id($customer_id);
+        $token->save();
+
+        return $token;
+    }
+
+    private function declining_api(): object
+    {
+        return new class () {
+            public function payment_create(array $data): Payment
+            {
+                return Payment::fromAttributes([
+                    'id' => 'pay_declined',
+                    'is_paid' => false,
+                    'is_refunded' => false,
+                    'is_3ds' => false,
+                    'is_live' => false,
+                    'amount' => $data['amount'],
+                    'amount_refunded' => 0,
+                    'created_at' => 1700000000,
+                    'metadata' => $data['metadata'],
+                    'hosted_payment' => null,
+                    'failure' => ['code' => 'card_declined', 'message' => 'The card was declined.'],
+                ]);
+            }
+        };
     }
 
     private function make_gateway(): PayplugGateway

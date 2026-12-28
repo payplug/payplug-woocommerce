@@ -43,8 +43,6 @@ class PayplugResponse
         $order_id = wc_clean($resource->metadata['order_id']);
 
         $order = wc_get_order($order_id);
-        $gateway_id = $order->get_payment_method();
-        $metadata = PayplugWoocommerceHelper::extract_transaction_metadata($resource);
 
         // Ignore undefined orders
         if (!$order) {
@@ -52,6 +50,9 @@ class PayplugResponse
 
             return;
         }
+
+        $gateway_id = $order->get_payment_method();
+        $metadata = PayplugWoocommerceHelper::extract_transaction_metadata($resource);
 
         /**
          * Checking if it is coming from the order confirmation page or the IPN
@@ -78,15 +79,7 @@ class PayplugResponse
 
             // Handle failed payments
             if (!empty($resource->failure)) {
-                if ($order->get_status() != 'failed') {
-                    $order->update_status('failed', sprintf(__('PayPlug %s OK | Transaction %s failed : %s', 'payplug'), strtoupper($source), $resource->id, wc_clean($resource->failure->message)));
-                }
-
-                /** This action is documented in src/Gateway/PayplugResponse */
-                \do_action('payplug_gateway_payment_response_processed', $order_id, $resource);
-                PayplugWoocommerceHelper::set_flag_ipn_order($order, $metadata, false);
-                PayplugGateway::log(sprintf('Order #%s : ' . $this->gateway_name($gateway_id) . ' payment IPN %s processing completed but failed.', $order_id, $resource->id));
-                wc_increase_stock_levels($order);
+                $this->process_failure($order, $order_id, $resource, (string) $source, $metadata);
 
                 return;
             } elseif (($resource->failure == null) && !empty($resource->payment_method['is_pending'])
@@ -145,6 +138,59 @@ class PayplugResponse
     }
 
     /**
+     * Apply a failed payment to the order, unless the order has moved on to another attempt.
+     *
+     * @param int|string $order_id
+     * @param PaymentResource $resource
+     */
+    private function process_failure(\WC_Order $order, $order_id, $resource, string $source, array $metadata): void
+    {
+        $gateway_id = $order->get_payment_method();
+
+        if (!$this->is_current_attempt($order, $resource)) {
+            PayplugGateway::log(sprintf('Order #%s : failed transaction %s ignored (payment method %s, current transaction %s).', $order_id, wc_clean($resource->id), $gateway_id, $order->get_transaction_id()));
+
+            return;
+        }
+
+        if ($order->get_status() != 'failed') {
+            $order->update_status('failed', sprintf(__('PayPlug %s OK | Transaction %s failed : %s', 'payplug'), strtoupper($source), $resource->id, wc_clean($resource->failure->message)));
+        }
+
+        /** This action is documented in src/Gateway/PayplugResponse */
+        \do_action('payplug_gateway_payment_response_processed', $order_id, $resource);
+        PayplugWoocommerceHelper::set_flag_ipn_order($order, $metadata, false);
+        PayplugGateway::log(sprintf('Order #%s : ' . $this->gateway_name($gateway_id) . ' payment IPN %s processing completed but failed.', $order_id, $resource->id));
+        $this->restore_stock($order->get_id());
+    }
+
+    /**
+     * Whether the order is still settled by this module and by this very transaction.
+     *
+     * @param PaymentResource $resource
+     */
+    private function is_current_attempt(\WC_Order $order, $resource): bool
+    {
+        $gateways = WC()->payment_gateways()->payment_gateways();
+        $gateway_id = $order->get_payment_method();
+
+        return isset($gateways[$gateway_id])
+            && $gateways[$gateway_id] instanceof PayplugGateway
+            && (string) $order->get_transaction_id() === (string) $resource->id;
+    }
+
+    /**
+     * Give the order's stock back exactly once. The first call covers orders flagged as reduced and
+     * resets the flag; the second covers Oney orders left pending without it by older versions. Both take
+     * the id so the items are read fresh: WooCommerce 11 may already have restored them.
+     */
+    private function restore_stock(int $order_id): void
+    {
+        wc_maybe_increase_stock_levels($order_id);
+        wc_increase_stock_levels($order_id);
+    }
+
+    /**
      * Handle pending oney payments orders
      *
      * @param $order
@@ -155,7 +201,11 @@ class PayplugResponse
     public function handle_pending_oney($order, $resource, $source): void
     {
         $order->add_order_note(sprintf(__('PayPlug %s OK | Transaction %s | Payment PENDING to be checked by an Oney agent', 'payplug'), strtoupper($source), wc_clean($resource->id)));
-        wc_reduce_stock_levels($order);
+        // Not wc_reduce_stock_levels(): it does not flag the order, so WooCommerce would never give
+        // the stock back when the order is cancelled.
+        if (!$order->has_status('cancelled')) {
+            wc_maybe_reduce_stock_levels($order->get_id());
+        }
     }
 
     /**
