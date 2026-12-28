@@ -24,7 +24,7 @@ class PayplugPermissionsFailure_test extends TestCase
     private const ACCOUNT = '{"id":"acc_1","permissions":{"can_save_cards":true}}';
 
     /**
-     * @var GatewayLogSpy
+     * @var GatewayLogSpy logger returned by wc_get_logger()
      */
     private $log;
 
@@ -43,7 +43,7 @@ class PayplugPermissionsFailure_test extends TestCase
         parent::setUp();
         $this->delete_transients();
         update_option(self::SETTINGS, ['mode' => true, 'company_id' => 'acc_1']);
-        $this->log = GatewayLogSpy::start();
+        $this->log = GatewayLogSpy::start()->capture_wc_logger();
         $this->previous_handler = HttpClient::$REQUEST_HANDLER;
         $this->requests = 0;
     }
@@ -109,6 +109,65 @@ class PayplugPermissionsFailure_test extends TestCase
     public function refused_keys(): array
     {
         return ['unauthorized' => [401], 'forbidden' => [403]];
+    }
+
+    public function test_a_403_that_does_not_come_from_the_api_keeps_the_settings_and_delays_the_next_call(): void
+    {
+        $this->api_answers(['body' => '<html>Forbidden by proxy</html>', 'status' => 403]);
+
+        $permissions = $this->permissions();
+
+        self::assertSame([], $permissions->get_permissions());
+        self::assertNotFalse(get_option(self::SETTINGS), 'A 403 without an API error body must not delete the settings.');
+        self::assertNotFalse(get_transient(self::RETRY_KEY));
+        self::assertSame('error', $this->log->entries[0]['level']);
+    }
+
+    public function test_the_failure_is_logged_even_when_the_gateway_logging_is_off(): void
+    {
+        $this->log->gateway_logging_off();
+        $this->api_answers(['body' => false, 'status' => 0, 'errno' => 7, 'error' => 'Could not resolve host']);
+
+        $this->permissions();
+
+        self::assertCount(1, $this->log->entries);
+        self::assertSame(['source' => 'payplug_gateway'], $this->log->entries[0]['context']);
+    }
+
+    /**
+     * @dataProvider replies_without_permissions
+     */
+    public function test_a_reply_without_permissions_is_not_cached_and_delays_the_next_call(string $body): void
+    {
+        $this->api_answers(['body' => $body, 'status' => 200]);
+
+        $first = $this->permissions();
+        $second = $this->permissions();
+
+        self::assertSame([], $first->get_permissions());
+        self::assertSame([], $second->get_permissions());
+        self::assertSame(1, $this->requests);
+        self::assertNotFalse(get_transient(self::RETRY_KEY));
+        self::assertFalse(get_transient(self::PERMISSIONS_KEY));
+        self::assertNotFalse(get_option(self::SETTINGS));
+    }
+
+    public function replies_without_permissions(): array
+    {
+        return [
+            'empty permissions' => ['{"id":"acc_1","permissions":[]}'],
+        ];
+    }
+
+    public function test_the_delay_lasts_at_most_one_minute(): void
+    {
+        $this->api_answers(['body' => '{"object":"error"}', 'status' => 500]);
+
+        $this->permissions();
+
+        $timeout = (int) get_option('_transient_timeout_' . self::RETRY_KEY);
+        self::assertGreaterThan(time(), $timeout);
+        self::assertLessThanOrEqual(time() + MINUTE_IN_SECONDS, $timeout);
     }
 
     public function test_the_api_is_not_called_again_during_the_delay(): void
