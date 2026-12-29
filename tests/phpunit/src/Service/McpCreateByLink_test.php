@@ -23,11 +23,23 @@ class McpCreateByLink_test extends TestCase
         $this->mcp = new class () extends Mcp {
             public $dto_params;
 
+            /** @var \WC_Order the order as it was when the payload was built */
+            public $order;
+
             protected function createPaymentInputDto(array $params)
             {
                 $this->dto_params = $params;
+                $this->order = wc_get_order($params['order_id']);
+                foreach ($this->order->get_items() as $item) {
+                    $item->get_meta_data(); // Loaded on first read, so before the order is deleted.
+                }
 
                 return ['result' => false, 'code' => 500, 'message' => 'Stopped before the API', 'dto' => null];
+            }
+
+            protected function validateApiKey()
+            {
+                return null;
             }
 
             public function validation_error(array $cart): ?array
@@ -486,6 +498,15 @@ class McpCreateByLink_test extends TestCase
         $this->charged_line($parent->get_id(), 1, ['variation_id' => $variations['large']->get_id()], 50.0, 5000);
     }
 
+    public function testOrderIsDeletedWhenThePayloadCannotBeBuilt(): void
+    {
+        $result = $this->create_link([['product_id' => $this->simple_product()->get_id(), 'qty' => 1]]);
+
+        $this->assertSame('Stopped before the API', $result['message']);
+        $this->assertNull($result['order_id']);
+        $this->assertFalse(wc_get_order($this->mcp->dto_params['order_id']));
+    }
+
     /**
      * @dataProvider emptyCarts
      */
@@ -512,7 +533,7 @@ class McpCreateByLink_test extends TestCase
         $this->create_link([array_merge(['product_id' => $product_id, 'qty' => $qty], $options)]);
 
         $this->assertNotNull($this->mcp->dto_params);
-        $order = wc_get_order($this->mcp->dto_params['order_id']);
+        $order = $this->mcp->order;
         $lines = array_values($order->get_items());
         $this->assertCount(1, $lines);
         $this->assertSame($total, (float) $lines[0]->get_total());
