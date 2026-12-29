@@ -143,6 +143,11 @@ add_action('wp_abilities_api_init', function (): void {
                                         'product_id' => ['type' => 'integer', 'description' => __('WooCommerce product ID.', 'payplug')],
                                         'qty' => ['type' => 'integer', 'description' => __('Quantity.', 'payplug')],
                                         'variation_id' => ['type' => 'integer', 'description' => __('Variation ID for variable products.', 'payplug')],
+                                        'variation' => [
+                                            'type' => ['object', 'null'],
+                                            'description' => __('Values of the attributes the variation leaves open, keyed by attribute name, with or without the "attribute_" prefix (e.g., {"color": "red"}). Attributes set on the variation are kept.', 'payplug'),
+                                            'additionalProperties' => ['type' => ['string', 'number']],
+                                        ],
                                     ],
                                     'required' => ['product_id', 'qty'],
                                 ],
@@ -171,6 +176,7 @@ add_action('wp_abilities_api_init', function (): void {
                 return $mcp->createByLink($input['customer'], $input['cart']);
             },
             'permission_callback' => fn () => current_user_can('manage_woocommerce'),
+            'meta' => ['mcp' => ['public' => true]],
         ]
     );
 });
