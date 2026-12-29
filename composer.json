@@ -22,7 +22,7 @@
   "require": {
     "php": ">=7.4.0",
     "composer/installers": "^1.9",
-    "payplug/payplug-php": ">=4.0.0,<4.2.0",
+    "payplug/payplug-php": "^4.2.1",
     "payplug/payplug-plugin-mcp": "2.*",
     "payplug/unified-plugin-core": "^1.3.1"
   },

@@ -103,24 +103,136 @@ class Mcp
             return $this->invalidParamError(400, "Invalid email address: '{$customer['customer_address_email']}'.");
         }
 
-        foreach (!empty($cart['products']) ? $cart['products'] : [] as $product) {
-            $product_id = (int) $product['product_id'];
-            $wc_product = wc_get_product($product_id);
+        if (empty($cart['products']) || !is_array($cart['products'])) {
+            return $this->invalidParamError(400, 'The cart is empty. Please provide at least one product.');
+        }
 
-            if (!$wc_product) {
-                return $this->invalidParamError(404, "Product with ID $product_id not found.");
-            }
-
-            $variation_id = isset($product['variation_id']) ? (int) $product['variation_id'] : 0;
-            if ($wc_product->is_type('variable') && empty($variation_id)) {
-                return $this->invalidParamError(
-                    400,
-                    "Product '$product_id' is a variable product but no variation_id was provided. Please select a variation."
-                );
+        $product_error = null;
+        foreach ($cart['products'] as $product) {
+            $product_error = $this->validateCartProduct($product);
+            if (null !== $product_error) {
+                break;
             }
         }
 
+        return $product_error;
+    }
+
+    /**
+     * @param array $product Product line of the cart
+     *
+     * @return array|null Error response array if invalid, null if valid.
+     */
+    protected function validateCartProduct(array $product)
+    {
+        $product_id = (int) $product['product_id'];
+        $variation_id = isset($product['variation_id']) ? (int) $product['variation_id'] : 0;
+        $qty = (int) $product['qty'];
+        $wc_product = wc_get_product($product_id);
+        $charged_product = $variation_id ? wc_get_product($variation_id) : $wc_product;
+        $error = null;
+
+        if (!$wc_product) {
+            $error = $this->invalidParamError(404, "Product with ID $product_id not found.");
+        } elseif ($qty < 1) {
+            $error = $this->invalidParamError(400, "Invalid quantity '$qty' for product '$product_id'. The minimum is 1.");
+        } elseif ($variation_id) {
+            $error = $this->validateVariation($product_id, $variation_id, $charged_product);
+        } elseif ($wc_product->is_type('variable')) {
+            $error = $this->invalidParamError(
+                400,
+                "Product '$product_id' is a variable product but no variation_id was provided. Please select a variation."
+            );
+        }
+
+        return null === $error ? $this->validateChargedProduct($charged_product) : $error;
+    }
+
+    /**
+     * @param \WC_Product $product The variation when there is one
+     *
+     * @return array|null Error response array if it can't be sold, null if it can.
+     */
+    protected function validateChargedProduct($product)
+    {
+        $id = $product->get_id();
+        $parent = $product->is_type('variation') ? wc_get_product($product->get_parent_id()) : $product;
+        $message = null;
+
+        if ('' === $product->get_price()) {
+            $message = "Product '$id' has no price.";
+        } elseif ((float) $product->get_price() < 0) {
+            $message = "Product '$id' has a negative price.";
+        } elseif ('publish' !== $product->get_status()) {
+            $message = "Product '$id' is not published.";
+        } elseif (!$parent || 'publish' !== $parent->get_status()) {
+            $message = "Product '{$product->get_parent_id()}', the parent of variation '$id', is not published.";
+        } elseif (!$product->is_in_stock()) {
+            $message = "Product '$id' is out of stock.";
+        }
+
+        return null === $message ? null : $this->invalidParamError(400, $message);
+    }
+
+    /**
+     * @param int $product_id Variable product, or the variation itself
+     * @param int $variation_id
+     * @param \WC_Product|false|null $variation Product found for $variation_id
+     *
+     * @return array|null Error response array if invalid, null if valid.
+     */
+    protected function validateVariation($product_id, $variation_id, $variation)
+    {
+        if (!$variation) {
+            return $this->invalidParamError(404, "Variation with ID $variation_id not found.");
+        }
+
+        if (!$variation->is_type('variation') || !in_array($product_id, [$variation_id, $variation->get_parent_id()], true)) {
+            return $this->invalidParamError(400, "'$variation_id' is not a variation of product '$product_id'.");
+        }
+
         return null;
+    }
+
+    /**
+     * Adds a product line of the cart to the order, at the price of the variation when there is one.
+     *
+     * @param \WC_Order $order
+     * @param array $product Product line, already validated in validateCartProduct()
+     */
+    protected function addCartProduct($order, array $product): void
+    {
+        $variation_id = isset($product['variation_id']) ? (int) $product['variation_id'] : 0;
+        $wc_product = wc_get_product($variation_id ?: (int) $product['product_id']);
+        $args = [];
+
+        if (!empty($product['variation']) && is_array($product['variation'])) {
+            $supplied = array_map('strval', $product['variation']);
+            $args['variation'] = $wc_product->is_type('variation')
+                ? $this->completeVariationAttributes($wc_product->get_attributes(), $supplied)
+                : $supplied;
+        }
+
+        $order->add_product($wc_product, (int) $product['qty'], $args);
+    }
+
+    /**
+     * Fills the attributes a variation leaves open with the supplied ones. Those set on the variation win.
+     *
+     * @param array $attributes Attributes of the variation, empty when left open
+     * @param array $supplied Attributes of the product line, with or without the "attribute_" prefix
+     *
+     * @return array
+     */
+    protected function completeVariationAttributes(array $attributes, array $supplied): array
+    {
+        $completed = [];
+        foreach ($supplied as $name => $value) {
+            $key = preg_replace('/^attribute_/', '', sanitize_title((string) $name));
+            $completed[array_key_exists($key, $attributes) ? $key : $name] = $value;
+        }
+
+        return array_replace($completed, array_filter($attributes, 'strlen'));
     }
 
     /**
@@ -208,17 +320,8 @@ class Mcp
         }
 
         // Add products to the order (already validated in validateCreateByLinkParams)
-        if (!empty($cart['products'])) {
-            foreach ($cart['products'] as $product) {
-                $qty = (int) $product['qty'];
-                $variation_id = isset($product['variation_id']) ? (int) $product['variation_id'] : 0;
-                $variation = isset($product['variation']) ? $product['variation'] : [];
-
-                $order->add_product(wc_get_product((int) $product['product_id']), $qty, [
-                    'variation_id' => $variation_id,
-                    'variation' => $variation,
-                ]);
-            }
+        foreach ($cart['products'] as $product) {
+            $this->addCartProduct($order, $product);
         }
 
         // Set billing address
