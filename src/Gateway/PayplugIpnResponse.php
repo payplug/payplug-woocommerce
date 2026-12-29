@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use Payplug\Exception\InvalidResourceIdException;
 use Payplug\Exception\UnknownAPIResourceException;
 use Payplug\Notification;
 use Payplug\PayplugWoocommerce\Model\Lock;
@@ -33,7 +34,7 @@ class PayplugIpnResponse
 
         try {
             $resource = Notification::treat($input);
-        } catch (UnknownAPIResourceException $e) {
+        } catch (UnknownAPIResourceException | InvalidResourceIdException $e) {
             PayplugGateway::log(sprintf('Error while parsing IPN payload : %s', $e->getMessage()), 'error');
             exit;
         }
