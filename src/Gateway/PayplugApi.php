@@ -62,42 +62,6 @@ class PayplugApi
     }
 
     /**
-     * Try to refresh the JWT and update the API key if successful.
-     *
-     * @param string $current_mode The current mode (test or live) for which to refresh the JWT.
-     *
-     * @return string The refreshed access token, or an empty string if it could not be refreshed.
-     */
-    private function try_refresh_jwt($current_mode): string
-    {
-        if (class_exists('Payplug\\PayplugWoocommerce\\Service\\Api')) {
-            $apiService = $this->get_api();
-            $configuration = $this->gateway->get_configuration();
-            $options = $configuration->get_options();
-            $oauth_client_data = isset($options['oauth_client_data']) ? json_decode($options['oauth_client_data'], true) : [];
-            $client_data = isset($oauth_client_data[$current_mode]) ? $oauth_client_data[$current_mode] : [];
-            if (!empty($client_data)) {
-                $new_jwt = $apiService->generate_jwt(
-                    isset($client_data['client_id']) ? $client_data['client_id'] : '',
-                    isset($client_data['client_secret']) ? $client_data['client_secret'] : ''
-                );
-                if (!empty($new_jwt) && isset($new_jwt['access_token'])) {
-                    $jwt = isset($options['jwt']) ? json_decode($options['jwt'], true) : [];
-                    $jwt[$current_mode] = $new_jwt;
-                    $api_keys = isset($options['api_key']) ? json_decode($options['api_key'], true) : [];
-                    $api_keys[$current_mode] = $new_jwt['access_token'];
-                    $configuration->update_option('jwt', json_encode($jwt));
-                    $configuration->update_option('api_key', json_encode($api_keys));
-
-                    return (string) $new_jwt['access_token'];
-                }
-            }
-        }
-
-        return '';
-    }
-
-    /**
      * Configure PayPlug client.
      */
     public function init(): void
@@ -116,19 +80,21 @@ class PayplugApi
                 sprintf('WooCommerce/%s', WC()->version)
             );
         } catch (ConfigurationException $e) {
-            $bearer_token = $this->try_refresh_jwt($current_mode);
-            $this->bearer_token = $bearer_token;
-            if ('' === $bearer_token) {
-                wc_get_logger()->error(
-                    sprintf('No PayPlug token for the %s mode, logging the merchant out: %s', $current_mode, $e->getMessage()),
-                    ['source' => 'payplug_gateway']
-                );
-                PayplugWoocommerceHelper::payplug_logout();
+            $new_token = $this->get_api()->renew_jwt($current_mode);
+            $this->bearer_token = (string) $new_token;
+            if (empty($new_token)) {
+                if ('' === $new_token) {
+                    wc_get_logger()->error(
+                        sprintf('No PayPlug token for the %s mode, logging the merchant out: %s', $current_mode, $e->getMessage()),
+                        ['source' => 'payplug_gateway']
+                    );
+                    PayplugWoocommerceHelper::payplug_logout();
+                }
 
                 return;
             }
             $this->api_payplug = Payplug::init([
-                'secretKey' => $bearer_token,
+                'secretKey' => $new_token,
                 'apiVersion' => '2019-08-06',
             ]);
             HttpClient::setDefaultUserAgentProduct(
@@ -274,8 +240,9 @@ class PayplugApi
             return call_user_func_array($callback, $params);
         } catch (UnauthorizedException $e) {
             $current_mode = PayplugWoocommerceHelper::check_mode() ? 'live' : 'test';
-            if ($this->try_refresh_jwt($current_mode)) {
-                Payplug::setSecretKey((string) $this->gateway->get_api_key($current_mode));
+            $new_token = $this->get_api()->renew_jwt($current_mode);
+            if (!empty($new_token)) {
+                Payplug::setSecretKey($new_token);
                 try {
                     return call_user_func_array($callback, $params);
                 } catch (UnauthorizedException $e) {
@@ -283,7 +250,9 @@ class PayplugApi
                     throw $e;
                 }
             }
-            PayplugWoocommerceHelper::payplug_logout();
+            if (null !== $new_token) {
+                PayplugWoocommerceHelper::payplug_logout();
+            }
             throw $e;
         }
     }

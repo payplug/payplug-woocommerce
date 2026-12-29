@@ -3,6 +3,7 @@
 namespace Payplug\PayplugWoocommerce;
 
 // Exit if accessed directly
+use Payplug\Exception\ConfigurationException;
 use Payplug\Exception\HttpException;
 use Payplug\PayplugWoocommerce\Gateway\PayplugAddressData;
 use Payplug\PayplugWoocommerce\Gateway\PayplugGateway;
@@ -313,7 +314,7 @@ class PayplugWoocommerceRequest
     }
 
     /**
-     * Initialise the PayPlug SDK with the merchant bearer token, refreshing it once on a 401.
+     * Initialise the PayPlug SDK with the merchant bearer token.
      * Sends the JSON error and returns false when the SDK cannot be initialised.
      */
     protected function init_api(): bool
@@ -327,30 +328,9 @@ class PayplugWoocommerceRequest
                 'apiVersion' => '2019-08-06',
             ]);
         } catch (\Exception $e) {
-            $is_401 = (method_exists($e, 'getCode') && $e->getCode() == 401)
-                || strpos($e->getMessage(), '401') !== false;
-            if ($is_401 && $this->try_refresh_jwt($apiService, $mode)) {
-                try {
-                    \Payplug\Payplug::init([
-                        'secretKey' => $apiService->get_bearer_token($mode),
-                        'apiVersion' => '2019-08-06',
-                    ]);
-                } catch (\Exception $e) {
-                    PayplugWoocommerceHelper::payplug_logout();
-                    wp_send_json_error(__('You have been disconnected from the Payplug module (error 401)', 'payplug'));
+            wp_send_json_error($e->getMessage());
 
-                    return false;
-                }
-            } else {
-                if ($is_401) {
-                    PayplugWoocommerceHelper::payplug_logout();
-                    wp_send_json_error(__('You have been disconnected from the Payplug module (error 401)', 'payplug'));
-                } else {
-                    wp_send_json_error($e->getMessage());
-                }
-
-                return false;
-            }
+            return false;
         }
 
         return true;
@@ -527,26 +507,7 @@ class PayplugWoocommerceRequest
             $is_401 = (method_exists($e, 'getCode') && $e->getCode() == 401)
                 || strpos($e->getMessage(), '401') !== false;
             if ($is_401) {
-                if ($this->try_refresh_jwt($apiService, $mode)) {
-                    try {
-                        \Payplug\Payplug::init([
-                            'secretKey' => $apiService->get_bearer_token($mode),
-                            'apiVersion' => '2019-08-06',
-                        ]);
-
-                        return $this->retrieve_payment($payment_id);
-                    } catch (\Exception $e) {
-                        PayplugWoocommerceHelper::payplug_logout();
-                        wp_send_json_error(__('You have been disconnected from the Payplug module (error 401)', 'payplug'));
-
-                        return null;
-                    }
-                }
-
-                PayplugWoocommerceHelper::payplug_logout();
-                wp_send_json_error(__('You have been disconnected from the Payplug module (error 401)', 'payplug'));
-
-                return null;
+                return $this->load_payment_with_new_jwt($payment_id, $order_id, $apiService->renew_jwt($mode));
             }
 
             PayplugGateway::log(
@@ -563,37 +524,41 @@ class PayplugWoocommerceRequest
     }
 
     /**
-     * Attempt to regenerate the JWT for the given mode and persist the new token.
+     * Retrieve the payment again after a 401. The merchant is logged out only when the token endpoint refuses the
+     * client or the API refuses the new token too, not when one of them is unavailable.
      *
-     * @param \Payplug\PayplugWoocommerce\Service\Api $apiService
-     * @param string $mode
+     * @param string $payment_id
+     * @param int $order_id
+     * @param string|null $new_token see Service\Api::renew_jwt()
      *
-     * @return bool True if a new JWT was successfully obtained and stored.
+     * @return \Payplug\Resource\Payment|null
      */
-    private function try_refresh_jwt($apiService, $mode)
+    private function load_payment_with_new_jwt($payment_id, $order_id, $new_token)
     {
-        $configuration = $this->get_configuration();
-        $options = $configuration->get_options();
-        $oauth_client_data = isset($options['oauth_client_data']) ? json_decode($options['oauth_client_data'], true) : [];
-        $client_data = isset($oauth_client_data[$mode]) ? $oauth_client_data[$mode] : [];
-        if (empty($client_data)) {
-            return false;
+        $payment = null;
+        $is_refused = '' === $new_token;
+        if (!empty($new_token)) {
+            try {
+                \Payplug\Payplug::init([
+                    'secretKey' => $new_token,
+                    'apiVersion' => '2019-08-06',
+                ]);
+                $payment = $this->retrieve_payment($payment_id);
+            } catch (\Exception $e) {
+                $is_refused = 401 === (int) $e->getCode();
+                PayplugGateway::log(sprintf('Order #%s : the payment could not be retrieved with a new token : %s', $order_id, $e->getMessage()), 'error');
+            }
         }
-        $new_jwt = $apiService->generate_jwt(
-            isset($client_data['client_id']) ? $client_data['client_id'] : '',
-            isset($client_data['client_secret']) ? $client_data['client_secret'] : ''
-        );
-        if (empty($new_jwt) || !isset($new_jwt['access_token'])) {
-            return false;
-        }
-        $jwt = isset($options['jwt']) ? json_decode($options['jwt'], true) : [];
-        $jwt[$mode] = $new_jwt;
-        $api_keys = isset($options['api_key']) ? json_decode($options['api_key'], true) : [];
-        $api_keys[$mode] = $new_jwt['access_token'];
-        $configuration->update_option('jwt', json_encode($jwt));
-        $configuration->update_option('api_key', json_encode($api_keys));
 
-        return true;
+        if ($is_refused) {
+            PayplugWoocommerceHelper::payplug_logout();
+            wp_send_json_error(__('You have been disconnected from the Payplug module (error 401)', 'payplug'));
+        } elseif (null === $payment) {
+            // No message: the payment may have succeeded, so the browser shows its neutral text, not "please retry".
+            wp_send_json_error();
+        }
+
+        return $payment;
     }
 
     /**
@@ -767,10 +732,16 @@ class PayplugWoocommerceRequest
     }
 
     /**
+     * @throws \Exception when the gateway was built while the merchant is logged out
+     *
      * @return \Payplug\Resource\Payment
      */
     protected function create_payment(array $payment_data)
     {
+        if (null === $this->gateway->payplug_api) {
+            throw new ConfigurationException('The merchant is logged out of PayPlug.');
+        }
+
         return $this->gateway->payplug_api->payment_create($payment_data);
     }
 

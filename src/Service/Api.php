@@ -2,8 +2,11 @@
 
 namespace Payplug\PayplugWoocommerce\Service;
 
+use Payplug\Core\APIRoutes;
 use Payplug\Core\HttpClient;
 use Payplug\Exception\HttpException;
+use Payplug\Exception\PayplugException;
+use Payplug\Exception\UnexpectedAPIResponseException;
 use Payplug\Payplug;
 use Payplug\PayplugWoocommerce\Traits\ServiceGetter;
 
@@ -133,17 +136,7 @@ class Api
             $now = time();
             $expires_date = isset($jwt_data['expires_date']) ? (int) $jwt_data['expires_date'] : 0;
             if ($expires_date > 0 && ($expires_date - $now) < 30) {
-                $new_jwt = $this->generate_jwt(
-                    isset($oauth_client_data[$mode]['client_id']) ? $oauth_client_data[$mode]['client_id'] : '',
-                    isset($oauth_client_data[$mode]['client_secret']) ? $oauth_client_data[$mode]['client_secret'] : ''
-                );
-                if (!empty($new_jwt) && isset($new_jwt['access_token'])) {
-                    $jwt[$mode] = $new_jwt;
-                    $api_keys[$mode] = $new_jwt['access_token'];
-                    $this->get_configuration()->update_option('jwt', json_encode($jwt));
-                    $this->get_configuration()->update_option('api_key', json_encode($api_keys));
-                    $bearer_token = $new_jwt['access_token'];
-                }
+                $bearer_token = $this->renew_jwt($mode) ?: $bearer_token;
             } else {
                 $validate_jwt = $this->validate_jwt($oauth_client_data[$mode], $jwt[$mode]);
                 if (!$validate_jwt['result'] || empty($validate_jwt['token'])) {
@@ -282,6 +275,136 @@ class Api
         return isset($request['response']['httpResponse']) ?
             $request['response']['httpResponse']
             : [];
+    }
+
+    /**
+     * Log a failed account or permissions request.
+     */
+    public function log_account_failure(PayplugException $e): void
+    {
+        $error = $this->get_error_object($e);
+
+        // Not PayplugGateway::log(): its logging flag is only set once a gateway is built.
+        wc_get_logger()->error(
+            sprintf('Account request error from PayPlug API : %s', !empty($error) ? wc_print_r($error, true) : $e->getMessage()),
+            ['source' => 'payplug_gateway']
+        );
+    }
+
+    /**
+     * Tell whether the merchant must be logged out after a failed account or permissions request.
+     *
+     * Only a refused key (401, or 403 with an API error body) logs the merchant out. Any other failure (API
+     * unreachable, server error, reply that is not JSON) is temporary.
+     * With an expired JWT the refusal may only mean that it could not be renewed, so the token endpoint decides.
+     */
+    public function is_logout_required(PayplugException $e, string $mode): bool
+    {
+        // A 403 without an API error body comes from something between the shop and the API (proxy, firewall, CDN).
+        $is_refused_key = $e instanceof HttpException
+            && (401 === (int) $e->getCode() || (403 === (int) $e->getCode() && !empty($this->get_error_object($e))));
+        if (!$is_refused_key) {
+            return false;
+        }
+
+        $options = $this->get_service('configuration')->get_options();
+        $jwt = json_decode($options['jwt'] ?? '', true);
+        $expires_date = (int) ($jwt[$mode]['expires_date'] ?? 0);
+
+        // Same margin as get_bearer_token().
+        $is_expired = $expires_date > 0 && ($expires_date - time()) < 30;
+
+        return !$is_expired || '' === $this->renew_jwt($mode);
+    }
+
+    /**
+     * Only HttpException has an error object, and it is null when the reply is not JSON.
+     *
+     * @return array|null
+     */
+    private function get_error_object(PayplugException $e)
+    {
+        return $e instanceof HttpException ? $e->getErrorObject() : null;
+    }
+
+    /**
+     * Get and store a new JWT, when the current one has expired or is refused by the API.
+     *
+     * After an outage of the token endpoint, the same client is not tried again for a minute. A refusal is not paused,
+     * so that the caller that may log the merchant out gets it too.
+     *
+     * @return string|null the new access token, '' when the token endpoint refuses the client or there is no OAuth2
+     *                     client, null when the endpoint is unreachable, gives no usable answer or is paused
+     */
+    public function renew_jwt(string $mode): ?string
+    {
+        // Kept as the configuration of this object, so that get_bearer_token() then reads the new JWT.
+        $this->configuration = $this->get_service('configuration');
+        $options = $this->configuration->get_options();
+        $client_data = json_decode($options['oauth_client_data'] ?? '', true)[$mode] ?? [];
+        if (empty($client_data['client_id']) || empty($client_data['client_secret'])) {
+            return '';
+        }
+
+        $retry_key = 'payplug_token_' . $mode . '_retry';
+        $client_hash = hash('sha256', $client_data['client_id'] . ':' . $client_data['client_secret']);
+        if (get_transient($retry_key) === $client_hash) {
+            return null;
+        }
+
+        try {
+            $new_jwt = $this->request_jwt($client_data['client_id'], $client_data['client_secret']);
+            $this->configuration->update_options([
+                'jwt' => json_encode([$mode => $new_jwt] + (array) json_decode($options['jwt'] ?? '', true)),
+                'api_key' => json_encode([$mode => $new_jwt['access_token']] + (array) json_decode($options['api_key'] ?? '', true)),
+            ]);
+            $new_token = $new_jwt['access_token'];
+        } catch (PayplugException $e) {
+            wc_get_logger()->error(
+                sprintf('PayPlug token request error (%d): %s', $e->getCode(), $e->getMessage()),
+                ['source' => 'payplug_gateway']
+            );
+
+            // Without a JSON error body, the reply comes from something between the shop and the API.
+            $is_refused = $e instanceof HttpException
+                && in_array((int) $e->getCode(), [400, 401, 403], true)
+                && !empty($this->get_error_object($e));
+
+            $new_token = $is_refused ? '' : null;
+            if (!$is_refused) {
+                set_transient($retry_key, $client_hash, MINUTE_IN_SECONDS);
+            }
+        }
+
+        return $new_token;
+    }
+
+    /**
+     * Same request as Authentication::generateJWT(), which returns an empty array whatever the failure is.
+     *
+     * @throws PayplugException
+     */
+    private function request_jwt(string $client_id, string $client_secret): array
+    {
+        $response = (new HttpClient())->post(
+            APIRoutes::getRoute(APIRoutes::OAUTH2_TOKEN_RESOURCE, null, [], [], false),
+            ['grant_type' => 'client_credentials', 'audience' => 'https://www.payplug.com'],
+            false,
+            null,
+            [
+                'Content-Type: application/x-www-form-urlencoded',
+                'Authorization: Basic ' . base64_encode($client_id . ':' . $client_secret),
+            ],
+            'x-www-form-urlencoded'
+        );
+
+        $jwt = $response['httpResponse'];
+        if (empty($jwt['access_token']) || empty($jwt['expires_in'])) {
+            throw new UnexpectedAPIResponseException('The reply holds no token.');
+        }
+        $jwt['expires_date'] = time() + (int) $jwt['expires_in'] - 30;
+
+        return $jwt;
     }
 
     /**

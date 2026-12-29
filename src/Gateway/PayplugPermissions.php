@@ -8,10 +8,10 @@ if (!defined('ABSPATH')) {
 }
 
 use Payplug\Authentication;
-use Payplug\Exception\HttpException;
 use Payplug\Exception\PayplugException;
 use Payplug\Payplug;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
+use Payplug\PayplugWoocommerce\Service\Api;
 
 class PayplugPermissions
 {
@@ -141,29 +141,17 @@ class PayplugPermissions
     /**
      * React to a failed permissions request.
      *
-     * Only a refused key (401, or 403 with an API error body) logs the merchant out. Any other failure (API
-     * unreachable, server error, reply that is not JSON, 403 from a proxy or firewall) is temporary: the settings are kept and the same key is not tried again for a minute,
-     * so an outage does not make every gateway call the API on every page.
+     * See Api::is_logout_required() for the failures that log the merchant out. After any other failure, the settings
+     * are kept and the same key is not tried again for a minute, so an outage does not make every gateway call the API
+     * on every page.
      *
      * @param PayplugException $e
      */
     private function handle_failure(PayplugException $e): void
     {
-        // Only HttpException has an error object, and it is null when the reply is not JSON.
-        $error = $e instanceof HttpException ? $e->getErrorObject() : null;
-
-        // Not PayplugGateway::log(): the gateway sets its logging flag after building this object, so the first
-        // gateway of a request would drop the message.
-        wc_get_logger()->error(
-            sprintf('Account request error from PayPlug API : %s', !empty($error) ? wc_print_r($error, true) : $e->getMessage()),
-            ['source' => 'payplug_gateway']
-        );
-
-        // A 403 without an API error body comes from something between the shop and the API (proxy, firewall, CDN).
-        $is_refused_key = $e instanceof HttpException
-            && (401 === (int) $e->getCode() || (403 === (int) $e->getCode() && !empty($error)));
-
-        if ($is_refused_key) {
+        $api = new Api();
+        $api->log_account_failure($e);
+        if ($api->is_logout_required($e, $this->gateway_mode)) {
             PayplugWoocommerceHelper::payplug_logout();
 
             return;
