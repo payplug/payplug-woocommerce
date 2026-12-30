@@ -1,6 +1,7 @@
 name: Payplug Woocommerce CI
 ### ---------|  CI workflow starting ---------| ###
 on:
+  workflow_dispatch:
   pull_request:
     branches:
       - develop
@@ -17,7 +18,7 @@ jobs:
     uses: payplug/template-ci/.github/workflows/wooco-php-quality.yml@main
     with:
       php-version: '7.4'
-      ref: ${{ github.head_ref }}
+      ref: ${{ github.ref_name }}
 
   # -----------------------------------------------------------------------
   # 2. CHECK PHP COMPATIBILITY — 5.6 to 8.1 (develop PRs only)
@@ -41,7 +42,7 @@ jobs:
     with:
       php-version: '7.4'
       node-version: '20'
-      ref: ${{ github.head_ref }}
+      ref: ${{ github.ref_name }}
     secrets:
       payplug-domain: ${{ secrets.PAYPLUG_DOMAIN_QA }}
       cdn-payplug: ${{ secrets.CDN_PAYPLUG_QA }}
@@ -57,8 +58,8 @@ jobs:
   # 4. SONARCLOUD — code quality analysis (develop PRs only)
   # -----------------------------------------------------------------------
   sonarcloud:
-    if: always() && !failure() && !cancelled() && github.base_ref == 'develop'
-    needs: build-qa-zip
+    if: always() && !failure() && !cancelled()
+    needs: quality
     uses: payplug/template-ci/.github/workflows/sonarcloud.yml@main
     with:
       project-name: 'github-payplug-payplug-woocommerce'
