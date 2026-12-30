@@ -2,11 +2,13 @@
 
 namespace Payplug\PayplugWoocommerce\Service;
 
+use Payplug\Exception\HttpException;
 use Payplug\PayplugWoocommerce\Gateway\PayplugGateway;
 use Payplug\PayplugWoocommerce\Helper\PhoneNumberHelper;
 use Payplug\PayplugWoocommerce\PayplugWoocommerceHelper;
 use Payplug\PayplugWoocommerce\Traits\ServiceGetter;
 use PayPlugPluginMcp\Models\Entities\PaymentInputDTO;
+use PayPlugPluginMcp\Models\Entities\PaymentOutputDTO;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -15,6 +17,18 @@ if (!defined('ABSPATH')) {
 class Mcp
 {
     use ServiceGetter;
+
+    /**
+     * Languages the payment API documents for billing and shipping.
+     */
+    private const LANGUAGES = ['fr', 'en', 'it'];
+
+    /**
+     * HTTP statuses telling that the API created no payment.
+     */
+    private const REFUSAL_STATUSES = [400, 401, 403, 404, 405, 422];
+
+    private const REASON_MAX_LENGTH = 500;
 
     /**
      * @description Create a PaymentInputDTO from given parameters
@@ -195,6 +209,48 @@ class Mcp
     }
 
     /**
+     * @param mixed $language Code or locale, e.g. "fr", "FR" or "fr_FR"
+     *
+     * @return string Lowercased language part
+     */
+    protected function normalizeLanguage($language)
+    {
+        return is_string($language) ? (string) strtok(strtolower(trim($language)), '_-') : '';
+    }
+
+    /**
+     * @param string $language Normalized language
+     *
+     * @return array|null Error response array if invalid, null if valid.
+     */
+    protected function validateLanguage($language)
+    {
+        return in_array($language, self::LANGUAGES, true)
+            ? null
+            : $this->invalidParamError(
+                400,
+                sprintf("Invalid value for customer_address_language. Accepted values: '%s'.", implode("', '", self::LANGUAGES))
+            );
+    }
+
+    /**
+     * @return array|null Error response array without an API key, null otherwise.
+     */
+    protected function validateApiKey()
+    {
+        try {
+            $bearer_token = $this->get_api()->get_bearer_token();
+        } catch (\Throwable $e) {
+            PayplugGateway::log(sprintf('MCP could not read the API key: %s', $e->getMessage()), 'error');
+            $bearer_token = '';
+        }
+
+        return '' !== $bearer_token
+            ? null
+            : $this->invalidParamError(401, 'PayPlug API key is not configured. Please configure the PayPlug plugin settings in WooCommerce.');
+    }
+
+    /**
      * Adds a product line of the cart to the order, at the price of the variation when there is one.
      *
      * @param \WC_Order $order
@@ -272,6 +328,75 @@ class Mcp
     }
 
     /**
+     * Deletes the order when the API clearly refused the payment. Otherwise a payment may exist: the order is its only
+     * trace, so it is kept.
+     *
+     * @param \WC_Order $order
+     * @param PaymentOutputDTO $output
+     * @param HttpException|null $error Answer of the API, when it was an HTTP error
+     * @param string $api_key
+     *
+     * @return array
+     */
+    protected function paymentFailure($order, PaymentOutputDTO $output, ?HttpException $error, $api_key)
+    {
+        if (null !== $error && in_array($error->getCode(), self::REFUSAL_STATUSES, true)) {
+            $reason = $this->refusalReason($error, $api_key);
+            PayplugGateway::log(sprintf('MCP payment refused with HTTP %d: %s', $error->getCode(), $reason), 'error');
+            $this->deleteOrder($order);
+
+            return $this->invalidParamError($error->getCode(), 'PayPlug refused the payment request. ' . $reason);
+        }
+
+        $order->update_status('failed', __('Payplug payment link creation failed.', 'payplug'));
+
+        return [
+            'result' => false,
+            'code' => $output->getCode() ? (int) $output->getCode() : 500,
+            'message' => $output->getMessage() ?: __('Payment processing failed. Please retry.', 'payplug'),
+            'order_id' => $order->get_id(),
+            'resource_id' => null,
+            'payment_url' => null,
+        ];
+    }
+
+    /**
+     * @param \WC_Order $order
+     */
+    protected function deleteOrder($order): void
+    {
+        $order_id = $order->get_id();
+
+        // WooCommerce can return true although the order is still there.
+        if (!$order->delete(true) || wc_get_order($order_id)) {
+            // Not PayplugGateway::log(): its logging flag is only set once a gateway is built.
+            wc_get_logger()->error(
+                sprintf('MCP: order #%d could not be deleted', $order_id),
+                ['source' => 'payplug_gateway']
+            );
+        }
+    }
+
+    /**
+     * @param HttpException $error
+     * @param string $api_key Hidden from the reason
+     *
+     * @return string Message of the API, then "field: reason" for each refused field
+     */
+    protected function refusalReason(HttpException $error, $api_key)
+    {
+        $body = $error->getErrorObject();
+        $parts = [!empty($body['message']) && is_string($body['message']) ? $body['message'] : $error->getMessage()];
+        $details = isset($body['details']) ? (array) $body['details'] : [];
+        array_walk_recursive($details, static function ($reason, $field) use (&$parts): void {
+            $parts[] = is_string($field) ? "$field: $reason" : (string) $reason;
+        });
+        $reason = str_replace($api_key, '***', sanitize_text_field(implode(' ', $parts)));
+
+        return mb_substr($reason, 0, self::REASON_MAX_LENGTH);
+    }
+
+    /**
      * Creates a payment link for a customer.
      *
      * @param array $customer Customer information
@@ -297,7 +422,11 @@ class Mcp
             $customer['customer_address_mobile_phone_number'] = $normalized_phone;
         }
 
-        $validation_error = $this->validateCreateByLinkParams($customer, $cart);
+        $customer['customer_address_language'] = $this->normalizeLanguage($customer['customer_address_language'] ?? null);
+
+        $validation_error = $this->validateCreateByLinkParams($customer, $cart)
+            ?? $this->validateLanguage($customer['customer_address_language'])
+            ?? $this->validateApiKey();
         if (null !== $validation_error) {
             return $validation_error;
         }
@@ -367,6 +496,7 @@ class Mcp
                     'first_name' => $customer['customer_address_first_name'],
                     'last_name' => $customer['customer_address_last_name'],
                     'mobile_phone_number' => isset($customer['customer_address_mobile_phone_number']) ? $customer['customer_address_mobile_phone_number'] : '',
+                    'landline_phone_number' => '',
                     'email' => $customer['customer_address_email'],
                     'address1' => $customer['customer_address_address1'],
                     'address2' => isset($customer['customer_address_address2']) ? $customer['customer_address_address2'] : '',
@@ -380,6 +510,7 @@ class Mcp
                     'first_name' => $customer['customer_address_first_name'],
                     'last_name' => $customer['customer_address_last_name'],
                     'mobile_phone_number' => isset($customer['customer_address_mobile_phone_number']) ? $customer['customer_address_mobile_phone_number'] : '',
+                    'landline_phone_number' => '',
                     'email' => $customer['customer_address_email'],
                     'address1' => $customer['customer_address_address1'],
                     'address2' => isset($customer['customer_address_address2']) ? $customer['customer_address_address2'] : '',
@@ -394,6 +525,8 @@ class Mcp
         $dtoResult = $this->createPaymentInputDto($dto_params);
 
         if (!$dtoResult['result'] || !$dtoResult['dto']) {
+            $this->deleteOrder($order);
+
             return [
                 'result' => false,
                 'code' => $dtoResult['code'],
@@ -407,35 +540,14 @@ class Mcp
         /** @var PaymentInputDTO $dto */
         $dto = $dtoResult['dto'];
 
-        // Check if API key is configured
-        if (empty($dto->getApiBearer())) {
-            return [
-                'result' => false,
-                'code' => 401,
-                'message' => 'PayPlug API key is not configured. Please configure the PayPlug plugin settings in WooCommerce.',
-                'order_id' => null,
-                'resource_id' => null,
-                'payment_url' => null,
-            ];
-        }
-
         try {
-            $payment_action = new \PayPlugPluginMcp\Actions\PaymentAction();
+            $payment_action = new McpPaymentAction();
             $payment_object = $payment_action->createAction($dto);
 
             $resource = $payment_object->getResource();
 
             if (!$payment_object->getResult() || !$resource || empty($resource->id)) {
-                $order->update_status('failed', __('Payplug payment link creation failed.', 'payplug'));
-
-                return [
-                    'result' => false,
-                    'code' => $payment_object->getCode() ? (int) $payment_object->getCode() : 500,
-                    'message' => $payment_object->getMessage() ?: __('Payment processing failed. Please retry.', 'payplug'),
-                    'order_id' => $order->get_id(),
-                    'resource_id' => null,
-                    'payment_url' => null,
-                ];
+                return $this->paymentFailure($order, $payment_object, $payment_action->get_api()->getHttpError(), $dto->getApiBearer());
             }
 
             // Save transaction id for the order

@@ -16,6 +16,11 @@ final class SdkHttpFake implements IHttpRequest
     public $requests = [];
 
     /**
+     * @var array<string, string[]> body of each request, by path
+     */
+    public $bodies = [];
+
+    /**
      * @var array<string, array[]> replies still to give by path; the last one is repeated
      */
     private $replies;
@@ -58,6 +63,7 @@ final class SdkHttpFake implements IHttpRequest
         }
         $authorization = array_values(preg_grep('/^Authorization: /', $this->options[CURLOPT_HTTPHEADER]));
         $this->requests[$path][] = $authorization[0] ?? '';
+        $this->bodies[$path][] = (string) ($this->options[CURLOPT_POSTFIELDS] ?? '');
         $this->reply = 1 < count($this->replies[$path]) ? array_shift($this->replies[$path]) : $this->replies[$path][0];
 
         return $this->reply['body'];
