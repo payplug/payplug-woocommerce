@@ -18,7 +18,7 @@ jobs:
     uses: payplug/template-ci/.github/workflows/wooco-php-quality.yml@main
     with:
       php-version: '7.4'
-      ref: ${{ github.ref_name }}
+      ref: ${{ github.head_ref || github.ref_name }}
 
   # -----------------------------------------------------------------------
   # 2. CHECK PHP COMPATIBILITY — 5.6 to 8.1 (develop PRs only)
@@ -42,7 +42,7 @@ jobs:
     with:
       php-version: '7.4'
       node-version: '20'
-      ref: ${{ github.ref_name }}
+      ref: ${{ github.head_ref || github.ref_name }}
     secrets:
       payplug-domain: ${{ secrets.PAYPLUG_DOMAIN_QA }}
       cdn-payplug: ${{ secrets.CDN_PAYPLUG_QA }}

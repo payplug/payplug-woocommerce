@@ -198,9 +198,31 @@ class Vue_test extends TestCase
         self::assertArrayNotHasKey('oauth_reconnect', (new Vue())->payplug_section_logged());
     }
 
-    public function test_logged_section_has_no_reconnect_notice_on_a_eur_shop(): void
+    public function test_logged_section_invites_a_legacy_session_to_reconnect_on_a_eur_shop(): void
     {
         $this->seed('EUR', $this->legacy_session());
+
+        $logged = (new Vue())->payplug_section_logged();
+
+        self::assertArrayHasKey('oauth_reconnect', $logged);
+        self::assertTrue($logged['oauth_reconnect']['active']);
+        self::assertSame(__('payplug_section_oauth_reconnect_title', 'payplug'), $logged['oauth_reconnect']['title']);
+        self::assertSame(__('payplug_section_oauth_reconnect_eur_description', 'payplug'), $logged['oauth_reconnect']['description']);
+    }
+
+    public function test_logged_section_invites_a_live_legacy_session_to_reconnect_on_a_eur_shop(): void
+    {
+        $this->seed('EUR', ['mode' => true, 'api_key' => '{"test":"sk_test_x","live":"sk_live_x"}']);
+
+        $logged = (new Vue())->payplug_section_logged();
+
+        self::assertArrayHasKey('oauth_reconnect', $logged);
+        self::assertTrue($logged['oauth_reconnect']['active']);
+    }
+
+    public function test_logged_section_has_no_reconnect_notice_for_an_oauth_session_on_a_eur_shop(): void
+    {
+        $this->seed('EUR', $this->oauth_session());
 
         self::assertArrayNotHasKey('oauth_reconnect', (new Vue())->payplug_section_logged());
     }
@@ -220,6 +242,25 @@ class Vue_test extends TestCase
         self::assertArrayNotHasKey('form', $data['oauth_login']['descriptions']['live']);
         self::assertArrayNotHasKey('form', $data['oauth_login']['descriptions']['sandbox']);
         self::assertArrayNotHasKey('advanced_settings', $this->standard_payment_method($data));
+    }
+
+    /**
+     * @dataProvider not_connected_provider
+     */
+    public function test_init_not_connected_on_a_eur_shop_has_no_logged_section(array $settings): void
+    {
+        $this->seed('EUR', $settings);
+
+        self::assertArrayNotHasKey('logged', (new Vue())->init());
+    }
+
+    public function not_connected_provider(): array
+    {
+        return [
+            'default settings' => [[]],
+            'live key only' => [['api_key' => '{"test":"","live":"sk_live_x"}']],
+            'jwt without a test token' => [['api_key' => '{"test":"sk_test_x","live":""}', 'jwt' => '{"test":[]}']],
+        ];
     }
 
     public function test_init_legacy_session_on_a_non_eur_shop(): void
@@ -259,13 +300,14 @@ class Vue_test extends TestCase
         self::assertArrayNotHasKey('advanced_settings', $this->standard_payment_method($data));
     }
 
-    public function test_init_legacy_session_on_a_eur_shop_is_unchanged(): void
+    public function test_init_legacy_session_on_a_eur_shop_keeps_the_form_and_shows_the_notice(): void
     {
         $this->seed('EUR', $this->legacy_session());
 
         $data = (new Vue())->init();
 
-        self::assertArrayNotHasKey('oauth_reconnect', $data['logged']);
+        self::assertArrayHasKey('oauth_reconnect', $data['logged']);
+        self::assertTrue($data['logged']['oauth_reconnect']['active']);
         self::assertArrayHasKey('form', $data['oauth_login']['descriptions']['live']);
         self::assertArrayHasKey('information', $data['oauth_login']['descriptions']['live']['sso']);
         self::assertArrayNotHasKey('advanced_settings', $this->standard_payment_method($data));
@@ -277,17 +319,17 @@ class Vue_test extends TestCase
 
         $eur = (new Vue())->init();
         self::assertArrayHasKey('form', $eur['oauth_login']['descriptions']['live']);
-        self::assertArrayNotHasKey('oauth_reconnect', $eur['logged']);
+        self::assertSame(__('payplug_section_oauth_reconnect_eur_description', 'payplug'), $eur['logged']['oauth_reconnect']['description'] ?? null);
 
         update_option('woocommerce_currency', 'USD');
         $usd = (new Vue())->init();
         self::assertArrayNotHasKey('form', $usd['oauth_login']['descriptions']['live']);
-        self::assertTrue($usd['logged']['oauth_reconnect']['active']);
+        self::assertSame(__('payplug_section_oauth_reconnect_description', 'payplug'), $usd['logged']['oauth_reconnect']['description'] ?? null);
 
         update_option('woocommerce_currency', 'EUR');
         $back_to_eur = (new Vue())->init();
         self::assertArrayHasKey('form', $back_to_eur['oauth_login']['descriptions']['live']);
-        self::assertArrayNotHasKey('oauth_reconnect', $back_to_eur['logged']);
+        self::assertSame(__('payplug_section_oauth_reconnect_eur_description', 'payplug'), $back_to_eur['logged']['oauth_reconnect']['description'] ?? null);
     }
 
     private function payment_method(array $section, string $name): ?array

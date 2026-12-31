@@ -170,7 +170,7 @@ class Vue
             ],
         ];
 
-        if (!PayplugWoocommerceHelper::is_eur_shop() && $this->get_gateway('account')->is_legacy_logged()) {
+        if ($this->get_gateway('account')->is_legacy_logged()) {
             $section['oauth_reconnect'] = $this->payplug_section_oauth_reconnect();
         }
 
@@ -178,8 +178,8 @@ class Vue
     }
 
     /**
-     * Notice for a merchant connected with the classic login on a non-EUR shop, where Hosted
-     * Fields needs OAuth2.
+     * Notice for a merchant connected with the classic login, which is removed on 31 March 2027.
+     * Non-EUR shops also need OAuth2 for Hosted Fields.
      *
      * @return array
      */
@@ -188,11 +188,15 @@ class Vue
         return [
             'active' => true,
             'title' => __('payplug_section_oauth_reconnect_title', 'payplug'),
-            'description' => __('payplug_section_oauth_reconnect_description', 'payplug'),
+            'description' => PayplugWoocommerceHelper::is_eur_shop()
+                ? __('payplug_section_oauth_reconnect_eur_description', 'payplug')
+                : __('payplug_section_oauth_reconnect_description', 'payplug'),
         ];
     }
 
     /**
+     * @deprecated 3.4.0 Classic login ends on 31 March 2027, use payplug_section_oauth_login().
+     *
      * @return array[]
      */
     public function payplug_section_login()
@@ -244,9 +248,8 @@ class Vue
         $register_url = $this->payplug_api->retrieve_register_url(SetupCallback::setup_redirection_uri(), SetupCallback::oauth_callback_uri());
 
         // Non-EUR shops go through the Unified API, which needs OAuth2: without `form` the UI
-        // shows the SSO block alone, and without `sso.information` it hides the hint to keep
-        // using the classic login.
-        // both modes show the same login block
+        // shows the SSO block alone.
+        // Both modes show the same login block.
         $mode = $this->oauth_login_mode($register_url, !PayplugWoocommerceHelper::is_eur_shop());
         $oauth_login = [
             'name' => 'oauthLogin',
