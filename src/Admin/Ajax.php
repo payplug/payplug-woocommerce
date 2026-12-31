@@ -175,6 +175,9 @@ class Ajax
         return new \WP_REST_Response(DomainAssociationBootstrap::resync()->handle(), 200);
     }
 
+    /**
+     * @deprecated 3.4.0 Classic login ends on 31 March 2027, use the OAuth2 login: its JWT is renewed by Service\Api::get_bearer_token().
+     */
     public function refresh_keys(WP_REST_Request $request): void
     {
         $data = $request->get_params();
@@ -585,6 +588,9 @@ class Ajax
         return true;
     }
 
+    /**
+     * @deprecated 3.4.0 Classic login ends on 31 March 2027, use the OAuth2 login (AccountGateway::initialize_jwt() and register_jwt()).
+     */
     public function login_action(): void
     {
         $data = json_decode(file_get_contents('php://input'), true);

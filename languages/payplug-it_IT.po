@@ -1296,7 +1296,7 @@ msgid "payplug_section_logged_modal_description_2_uauth"
 msgstr "Per attivare la modalità LIVE e iniziare ad accettare pagamenti, riconnettiti al tuo account Payplug."
 
 msgid "payplug_section_oauth_info"
-msgstr "Nuova modalità di accesso in fase di rilascio progressivo. L’accesso tramite OAuth2 è riservato ai commercianti che hanno già attivato questa opzione. Se non è ancora il tuo caso, continua a utilizzare l’accesso classico."
+msgstr "L’accesso tramite OAuth2 è disponibile per tutti gli account commerciante. L’accesso con e-mail e password verrà rimosso il 31 marzo 2027: ti consigliamo di utilizzare OAuth2."
 
 msgid "payplug_section_oauth_login_title"
 msgstr "Accesso via OAuth2 (nuovo)"
@@ -1408,7 +1408,10 @@ msgid "payplug_section_oauth_reconnect_title"
 msgstr "Riconnettiti con OAuth2"
 
 msgid "payplug_section_oauth_reconnect_description"
-msgstr "Il tuo account è collegato tramite l’accesso classico, che non consente di utilizzare gli Hosted Fields nella valuta del tuo negozio. Esci, quindi accedi di nuovo tramite OAuth2 per utilizzarli."
+msgstr "Il tuo account è collegato tramite l’accesso classico, che non consente di utilizzare gli Hosted Fields nella valuta del tuo negozio. Esci, quindi accedi di nuovo tramite OAuth2 per utilizzarli. L’accesso classico verrà rimosso il 31 marzo 2027."
+
+msgid "payplug_section_oauth_reconnect_eur_description"
+msgstr "L’accesso con e-mail e password verrà rimosso il 31 marzo 2027. Esci, quindi accedi di nuovo tramite OAuth2. Finché resti connesso, i tuoi pagamenti continuano a funzionare."
 
 msgid "payplug_applepay_domain_title"
 msgstr "Verifica del dominio Apple Pay"

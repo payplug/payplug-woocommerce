@@ -40,6 +40,9 @@ class Languages_test extends TestCase
         'payplug_scalapay_widget_checkout_title',
         'payplug_scalapay_widget_checkout_description',
         'payplug_scalapay_widget_selectors_error',
+        'payplug_section_oauth_reconnect_title',
+        'payplug_section_oauth_reconnect_description',
+        'payplug_section_oauth_reconnect_eur_description',
     ];
 
     private const LOCALES = ['en_US', 'fr_FR', 'es_ES', 'it_IT'];
@@ -50,6 +53,7 @@ class Languages_test extends TestCase
             'payplug_apm_countries_empty' => "%1\$s n'est accepté dans aucun des pays activés dans votre boutique. Pour le proposer à vos clients, activez au moins un de ces pays dans votre boutique : %2\$s.",
             'payplug_apm_countries_removed' => 'Ces pays étaient sélectionnés mais ne sont plus disponibles pour ce moyen de paiement : %s. Ils seront retirés de votre sélection au prochain enregistrement.',
             'payplug_apm_countries_warning' => 'Aucun pays sélectionné : ce moyen de paiement ne sera proposé à aucun client.',
+            'payplug_section_oauth_reconnect_eur_description' => 'La connexion par e-mail et mot de passe sera supprimée le 31 mars 2027. Déconnectez-vous, puis reconnectez-vous via OAuth2. Tant que vous restez connecté, vos paiements continuent de fonctionner.',
         ],
         'en_US' => [
             'payplug_apm_countries_help' => 'Only the countries enabled in your shop and accepted by %s are offered.',
@@ -106,6 +110,18 @@ class Languages_test extends TestCase
         self::assertStringContainsString('10', $text);
         self::assertStringContainsString('255', $text);
         self::assertStringNotContainsString('CSS', $text);
+    }
+
+    /**
+     * @dataProvider locales_provider
+     */
+    public function test_classic_login_texts_state_the_removal_year(string $locale): void
+    {
+        $entries = self::parse(dirname(__DIR__, 3) . '/languages/payplug-' . $locale . '.po');
+
+        foreach (['payplug_section_oauth_info', 'payplug_section_oauth_reconnect_description', 'payplug_section_oauth_reconnect_eur_description'] as $key) {
+            self::assertStringContainsString('2027', $entries[$key] ?? '', $locale . ' ' . $key);
+        }
     }
 
     public function test_template_lists_every_key(): void

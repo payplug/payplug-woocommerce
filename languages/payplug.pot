@@ -1117,6 +1117,9 @@ msgstr ""
 msgid "payplug_section_oauth_reconnect_description"
 msgstr ""
 
+msgid "payplug_section_oauth_reconnect_eur_description"
+msgstr ""
+
 msgid "payplug_applepay_domain_title"
 msgstr ""
 

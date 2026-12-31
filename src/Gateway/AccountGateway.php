@@ -18,6 +18,8 @@ class AccountGateway
     }
 
     /**
+     * @deprecated 3.4.0 Classic login ends on 31 March 2027, use the OAuth2 login (AccountGateway::register_jwt()).
+     *
      * @param $email
      * @param $password
      *

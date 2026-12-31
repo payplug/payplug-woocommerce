@@ -685,7 +685,7 @@ msgid "payplug_section_logged_modal_description_2_uauth"
 msgstr "To activate LIVE mode and start accepting payments, please reconnect to your Payplug account."
 
 msgid "payplug_section_oauth_info"
-msgstr "New login method being rolled out gradually OAuth2 login is only available for merchants who have already enabled this option. If that's not your case yet, please continue using the classic login."
+msgstr "OAuth2 login is available to all merchant accounts. Signing in with email and password will be removed on 31 March 2027: we recommend using OAuth2."
 
 msgid "payplug_section_oauth_login_title"
 msgstr "OAuth2 Login (new)"
@@ -765,7 +765,10 @@ msgid "payplug_section_oauth_reconnect_title"
 msgstr "Reconnect with OAuth2"
 
 msgid "payplug_section_oauth_reconnect_description"
-msgstr "Your account is connected with the classic login, which cannot be used with Hosted Fields in your shop's currency. Log out, then reconnect with OAuth2 to use Hosted Fields."
+msgstr "Your account is connected with the classic login, which cannot be used with Hosted Fields in your shop's currency. Log out, then reconnect with OAuth2 to use Hosted Fields. The classic login will be removed on 31 March 2027."
+
+msgid "payplug_section_oauth_reconnect_eur_description"
+msgstr "Signing in with email and password will be removed on 31 March 2027. Log out, then reconnect with OAuth2. As long as you stay logged in, your payments keep working."
 
 msgid "payplug_applepay_domain_title"
 msgstr "Apple Pay domain verification"
